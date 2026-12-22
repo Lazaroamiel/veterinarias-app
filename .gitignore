@@ -1,0 +1,12 @@
+**/node_modules/
+**/.next/
+**/out/
+**/bin/
+**/obj/
+**/.env*
+!**/.env.example
+*.user
+*.suo
+
+**/next-env.d.ts
+**/*.tsbuildinfo
