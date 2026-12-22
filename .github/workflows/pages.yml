@@ -28,9 +28,7 @@ jobs:
         working-directory: frontend
         env:
           PAGES_BASE_PATH: /veterinarias-app
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_DEMO_ONLY: "true"
         run: npm run build
       - run: touch frontend/out/.nojekyll
       - uses: actions/upload-pages-artifact@v4
@@ -45,3 +43,4 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+

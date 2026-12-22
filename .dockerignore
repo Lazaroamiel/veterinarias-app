@@ -1,0 +1,8 @@
+.git
+**/node_modules
+**/.next
+**/out
+**/bin
+**/obj
+**/.env*
+**/*.tsbuildinfo

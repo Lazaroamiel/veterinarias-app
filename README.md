@@ -1,54 +1,82 @@
 # Veterinarias App
 
-Base v0.1 para el emprendimiento. Frontend Next.js, React, TypeScript y backend ASP.NET Core en C#. El objetivo inicial es probar el recorrido y los permisos antes de desarrollar turnos, fichas clínicas y cobros.
+Base v0.2 (M01). Next.js, React, TypeScript y ASP.NET Core / C#.
 
 ## Estado
 
-- Frontend adaptable a celulares con dos áreas de navegación: cliente y administrador.
-- Demo pública sin datos reales. La selección de rol en modo demo no constituye autenticación.
-- La integración opcional con Supabase Auth utiliza email y contraseña, y verifica el rol en el backend.
-- Backend mínimo con /health, /api/me y dos rutas de comprobación de rol.
-- Sin registros clínicos, pagos, turnos reales ni cuentas de producción.
+- Demo pública adaptable a celulares con tres áreas: cliente, administrador de veterinaria, superadministrador de plataforma.
+- Registro de clientes por correo, confirmación, inicio/cierre de sesión, restauración de sesión y recuperación de contraseña en modo real, sujetos a configurar Supabase y el envío de correo.
+- El backend verifica el token consultando Supabase Auth. Los endpoints protegidos emplean políticas de rol: cada rol solo accede a su propio endpoint de comprobación.
+- El rol procede exclusivamente de app_metadata validado por el servidor. Una cuenta de registro público es cliente; asignar otros roles es una operación manual de un administrador autorizado.
+- Los módulos clínicos y comerciales aún son pantallas preparatorias. La pertenencia a una clínica y el aislamiento por recurso se implementarán antes de guardar datos clínicos.
+- GitHub Pages siempre compila en modo demostración; no acepta contraseñas reales ni se conecta al proveedor Auth.
 
-## Desarrollo local
+## Ejecutar localmente
 
 Requiere Node.js 24 y .NET 10 SDK.
 
 ```bash
 cd frontend
 npm ci
-npm run dev
+NEXT_PUBLIC_DEMO_ONLY=true npm run dev
 ```
 
-Para ejecutar el backend:
+Para probar el modo real, crear primero el proyecto Supabase. Iniciar la API desde la raíz, con variables de entorno privadas en la terminal:
 
 ```bash
-dotnet run --project backend/Veterinarias.Api
+export Supabase__Url="https://<project-ref>.supabase.co"
+export Supabase__PublishableKey="sb_publishable_..."
+dotnet run --project backend/Veterinarias.Api --urls http://localhost:5000
 ```
 
-## Configurar la autenticación real
+En otra terminal, desde frontend, copiar .env.example a .env.local, mantener NEXT_PUBLIC_DEMO_ONLY=false y ejecutar npm run dev. Se usa la API de C# para consultar configuración y validar usuarios.
 
-1. Crear proyecto Supabase e inicializar cuentas de prueba mediante Auth.
-2. Asignar exclusivamente desde un entorno administrativo de confianza el valor `app_metadata.role = "admin"` a la cuenta de administrador. Los usuarios sin este valor reciben rol cliente. Nunca usar metadata editable por el usuario para autorizaciones.
-3. Crear `frontend/.env.local` basándose en `frontend/.env.example`: URL de Supabase, clave publicable y URL de la API.
-4. Configurar el backend mediante `Supabase__Url`, `Supabase__PublishableKey` y `Cors__Origins__0` (origen de la web). Mantener el backend detrás de HTTPS en producción.
-5. Verificar inicio/cierre de sesión y que un token cliente reciba HTTP 403 en /api/admin/access. Probar también sin token y con token inválido. Los módulos posteriores deberán verificar además la clínica, el propietario y el recurso correspondiente en cada operación.
+## Configuración del proyecto Supabase
 
-Nunca publicar claves privadas, service_role, contraseñas, datos personales ni historias clínicas en GitHub.
+1. Crear un proyecto gratuito de prueba. Mantener email/password habilitado y confirmación de correo activada.
+2. Configurar un Site URL que apunte a la web real (nunca GitHub Pages). Permitir las rutas exactas `/?auth=confirm` y `/?auth=recovery` de ese origen; para desarrollo permitir también localhost:3000.
+3. La URL y la clave **Publishable** son públicas. Configurar solo esas dos variables en el backend. La API rechaza claves secretas en su endpoint público.
+4. Para pruebas, crear cuentas controladas en Authentication > Users. La confirmación y recuperación por correo requieren configurar SMTP: el correo predeterminado de Supabase tiene límites y solo entrega al equipo autorizado del proyecto.
+5. Para promocionar una cuenta existente, primero verificar su UUID en Authentication > Users. Desde un entorno administrativo privado, asignar las variables SUPABASE_URL y SUPABASE_ADMIN_KEY (clave secret/service_role sin guardar en GitHub ni en .env.local del frontend) y ejecutar:
+   `cd frontend && node scripts/set-role.mjs <UUID> admin`
+   Para administrar la plataforma usar superadmin. Para volver a una cuenta normal usar client. El usuario debe iniciar sesión de nuevo. No asignar roles usando user_metadata ni habilitar un selector de rol en producción.
 
-## Publicación de la demo
+## Desplegar el modo real
 
-Activar GitHub Pages en Settings > Pages > Source > GitHub Actions. El workflow `pages.yml` compila la exportación estática del frontend al publicar cambios en main.
-URL prevista: https://lazaroamiel.github.io/veterinarias-app/
+Se incluye Dockerfile multietapa y un ejemplo de Render Blueprint (render.yaml, plan free de prueba), que alojan la exportación estática y ASP.NET Core bajo el mismo origen HTTPS. Crear una web service Docker en Render conectada a este repositorio, configurar las dos variables Supabase__Url y Supabase__PublishableKey, y usar /health como health check. Tras el despliegue, configurar el Site URL y las URLs permitidas en Supabase según el dominio asignado. El plan gratuito puede suspenderse por inactividad y no es adecuado para uso clínico real.
 
-GitHub Pages aloja la demo estática, no ejecuta el backend C#. Desplegar API y frontend en un alojamiento apto para aplicaciones comerciales antes de usar datos reales o cobrar.
+El frontend no necesita claves en el build. En Docker obtiene la configuración pública de /api/config. La URL de GitHub Pages permanece como muestra separada.
+
+Nunca publicar contraseñas, service_role, claves secretas o datos clínicos en GitHub. No usar el despliegue de prueba para historias reales ni cobros; falta validar requisitos de privacidad, aislamiento de clínicas y operaciones.
+
+## Validación
+
+```bash
+cd frontend
+npm ci
+NEXT_PUBLIC_DEMO_ONLY=true PAGES_BASE_PATH=/veterinarias-app npm run build
+cd ..
+dotnet build backend/Veterinarias.Api/Veterinarias.Api.csproj -c Release
+python3 tests/test_auth.py
+```
+
+Las pruebas de backend usan un proveedor Auth de prueba local y verifican 401, 403, los tres roles, metadata manipulable y no exposición de claves privadas. La verificación final con el proyecto Supabase real sigue siendo necesaria.
+
+## Demo
+
+https://lazaroamiel.github.io/veterinarias-app/
+
+El workflow publica automáticamente desde main. Probar las tres vistas de demostración.
 
 ## Próximos módulos
 
-1. Cuentas y permisos por clínica.
-2. Mascotas e historia clínica.
-3. Agenda propia con FullCalendar.
-4. Google Meet y notificaciones.
-5. Mercado Pago y comisiones.
+1. M02 — Veterinarias, profesionales y membresías por clínica.
+2. M03 — Mascotas.
+3. M04 — Historia clínica y vacunas.
+4. M05 — Agenda propia con FullCalendar.
+5. M06 — Google Meet.
+6. M07 — Mercado Pago.
+7. M08 — Notificaciones.
+8. M09 — Tienda.
 
-Mantener el backend como monolito modular. Evitar nuevas dependencias hasta que la funcionalidad las requiera.
+Mantener el backend como monolito modular. Evitar dependencias hasta que la funcionalidad las requiera.

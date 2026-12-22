@@ -14,3 +14,6 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet build backend/Veterinarias.Api/Veterinarias.Api.csproj --configuration Release
+
+      - name: Probar autenticación y aislamiento de roles
+        run: python3 tests/test_auth.py
