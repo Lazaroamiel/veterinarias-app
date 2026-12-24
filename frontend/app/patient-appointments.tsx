@@ -3,7 +3,7 @@
 import { CalendarPlus, PawPrint } from "lucide-react";
 import { useState } from "react";
 import {
-  activeReservations, dateKey, dateLabel, demoPatient, depositLabel, modalities, slotStatus, timeLabel, veterinarianName, veterinarians,
+  acceptsModality, activeReservations, dateKey, dateLabel, demoPatient, depositLabel, modalities, slotStatus, timeLabel, veterinarianName,
   type Modality, type Reservation, type Schedule, type ScheduleDispatch, type Slot,
 } from "../lib/demo-appointments";
 import { AppointmentCalendar, AppointmentDay } from "./appointment-calendar";
@@ -77,7 +77,7 @@ function PatientReservation({ reservation, slot, schedule, dispatch }: {
         <h3>{reservation.petName}</h3>
         <StatusTag patient status={reservation.phase === "expired" ? "expired" : slotStatus(reservation)} />
       </div>
-      <AppointmentFacts slot={slot} pet={reservation.petName} clinicName={clinic?.name} deposit={reservation.deposit} />
+      <AppointmentFacts slot={slot} veterinarian={veterinarianName(slot, schedule.veterinarians)} pet={reservation.petName} clinicName={clinic?.name} deposit={reservation.deposit} />
       <ReservationDeadline reservation={reservation} />
       {reservation.phase === "needs-link" && <p className="schedule-meta">Cuando la veterinaria envíe el link de pago de la seña, aparecerá acá.</p>}
       {reservation.phase === "awaiting-confirmation" && <p className="schedule-meta">{reservation.deposit > 0 ? "La veterinaria verificó el pago. Falta confirmar el turno." : "La veterinaria va a revisar tu solicitud. No hay seña que pagar."}</p>}
@@ -115,8 +115,8 @@ export function RequestAppointment({ schedule, dispatch, pets, onPets, onFinish 
   const [slotId, setSlotId] = useState("");
   const pet = pets.length === 1 ? pets[0] : pets.find(item => String(item.id) === petId);
   const occupied = activeReservations(schedule.reservations);
-  const offered = schedule.slots.filter(slot => slot.modality === modality && slot.startsAt > schedule.now).sort((first, second) => first.startsAt - second.startsAt);
-  const providers = veterinarians.filter(person => offered.some(slot => slot.veterinarianId === person.id));
+  const offered = schedule.slots.filter(slot => !slot.withdrawn && slot.modality === modality && slot.startsAt > schedule.now).sort((first, second) => first.startsAt - second.startsAt);
+  const providers = modality ? schedule.veterinarians.filter(person => acceptsModality(person, modality)) : [];
   const provider = providers.length === 1 ? providers[0] : providers.find(person => person.id === veterinarianId);
   const slots = offered.filter(slot => slot.veterinarianId === provider?.id);
   const firstAvailable = slots.find(slot => !occupied.has(slot.id));
@@ -194,7 +194,7 @@ export function RequestAppointment({ schedule, dispatch, pets, onPets, onFinish 
           </p>
         )}
       </div>
-      {modality && providers.length === 0 && <p className="notice">Todavía no hay horarios publicados para esta modalidad.</p>}
+      {modality && providers.length === 0 && <p className="notice">Todavía no hay profesionales habilitados para esta modalidad.</p>}
       {provider && (
         <>
           <ScheduleLegend />
@@ -224,7 +224,7 @@ export function RequestAppointment({ schedule, dispatch, pets, onPets, onFinish 
       {selectedSlot && pet && clinic && (
         <section className="schedule-panel booking-summary">
           <h2>Revisá tu solicitud</h2>
-          <AppointmentFacts slot={selectedSlot} pet={pet.name} deposit={clinic.deposit} clinicName={clinic.name} />
+          <AppointmentFacts slot={selectedSlot} veterinarian={veterinarianName(selectedSlot, schedule.veterinarians)} pet={pet.name} deposit={clinic.deposit} clinicName={clinic.name} />
           <div className="schedule-actions">
             <button type="button" className="primary short" onClick={() => dispatch({ type: "reserve", slotId: selectedSlot.id, petId: pet.id, petName: pet.name, now: Date.now() })}>Enviar solicitud</button>
           </div>

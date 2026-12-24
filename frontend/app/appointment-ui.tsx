@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { dateLabel, deadlineLabel, depositLabel, modalities, timeLabel, veterinarianName, type Reservation, type Schedule, type Slot, type SlotStatus } from "../lib/demo-appointments";
+import { dateLabel, deadlineLabel, depositLabel, modalities, timeLabel, type Reservation, type Schedule, type Slot, type SlotStatus } from "../lib/demo-appointments";
 
 const statusLabels = { available: "Disponible", reserved: "Reservado", confirmed: "Confirmado", expired: "Vencido" };
 
@@ -33,8 +33,9 @@ export function ReservationDeadline({ reservation }: { reservation: Reservation 
   return <p className="schedule-meta">{label} el {deadlineLabel.format(reservation.expiresAt)}</p>;
 }
 
-export function AppointmentFacts({ slot, pet, deposit, clinicName, patientName }: {
+export function AppointmentFacts({ slot, veterinarian, pet, deposit, clinicName, patientName }: {
   slot: Slot;
+  veterinarian: string;
   pet: string;
   deposit: number;
   clinicName?: string;
@@ -45,7 +46,7 @@ export function AppointmentFacts({ slot, pet, deposit, clinicName, patientName }
       {patientName && <div><dt>Cliente</dt><dd>{patientName}</dd></div>}
       <div><dt>Mascota</dt><dd>{pet}</dd></div>
       <div><dt>Modalidad</dt><dd>{modalities[slot.modality]}</dd></div>
-      <div><dt>Veterinario</dt><dd>{veterinarianName(slot)}</dd></div>
+      <div><dt>Veterinario</dt><dd>{veterinarian}</dd></div>
       {clinicName && <div><dt>Veterinaria</dt><dd>{clinicName}</dd></div>}
       <div><dt>Fecha</dt><dd>{dateLabel.format(slot.startsAt)}</dd></div>
       <div><dt>Hora</dt><dd>{timeLabel.format(slot.startsAt)}</dd></div>

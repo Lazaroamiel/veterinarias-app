@@ -16,7 +16,7 @@ Usá **Cambiar perfil** en la misma pestaña. Los perfiles comparten las mascota
 2. Como Paciente, agregá una mascota en **Mis mascotas**. En **Mis turnos → Solicitar turno**, elegí la modalidad, el veterinario y un horario verde. Revisá el importe y enviá la solicitud. El horario pasa a reservado y queda deshabilitado para nuevas solicitudes.
 3. Como Operador, volvés a la misma clínica en **Mis turnos → Solicitudes pendientes**. Sin seña, usá **Confirmar turno** directamente. Con seña, escribí un link de prueba como `https://example.com/pago-demo` y elegí **Enviar link de demo**.
 4. Para el caso con seña, como Paciente abrí el turno, elegí **Pagar seña → Simular pago** y volvé como Operador para **Verificar pago de demo → Confirmar turno**. Al regresar al Paciente, el turno muestra **Confirmado** con la tilde.
-5. Para probar un vencimiento, creá otra solicitud y usá **Simular vencimiento** antes de confirmar o verificar el pago. La solicitud queda en el historial y el horario vuelve a estar disponible si todavía es futuro. También podés reducir los plazos en **Configurar seña y plazos (demo)** y esperar a que se cumplan.
+5. Para probar un vencimiento, creá otra solicitud y usá **Simular vencimiento** antes de confirmar o verificar el pago. La solicitud queda en el historial y el horario vuelve a estar disponible si todavía es futuro. También podés reducir los plazos en **Configurar plazos (demo)** y esperar a que se cumplan.
 
 ## Alcance de la demo
 
@@ -24,3 +24,21 @@ Usá **Cambiar perfil** en la misma pestaña. Los perfiles comparten las mascota
 - El plazo de atención se inicia al solicitar. Enviar el link lo reemplaza por el plazo de pago. Ambos se acortan si el horario empieza antes. Un pago verificado detiene el vencimiento. La seña se conserva con el importe aceptado en la solicitud.
 - Se simulan publicación, reservas, vencimiento, envío del link y verificación de pago. **Pagar seña** abre una pantalla local de prueba y no envía dinero ni navega a un proveedor externo.
 - Quedan para el backend los datos persistentes de clínicas, veterinarios, mascotas y horarios, los permisos por paciente y clínica, el bloqueo atómico frente a solicitudes simultáneas, los vencimientos del servidor y la integración con el proveedor de pagos. El modo real mantiene la autenticación existente.
+
+## Alta y asignación de una veterinaria
+
+1. Entrá como **Administrador** y abrí **Veterinarias → Agregar veterinaria**.
+2. Guardá **Clínica Los Álamos** con una dirección y un teléfono o correo ficticio. La fila indica **Sin operador asignado**.
+3. Abrí la ficha y elegí **Asignar operador → Operador de prueba → Guardar asignación**.
+4. Usá **Cambiar perfil** sin recargar. Elegí **Ingresar como operador de prueba** y abrí **Mis turnos** para ver la veterinaria asignada.
+
+La demo comparte el listado y las asignaciones entre perfiles de la misma pestaña. Al recargar, vuelve a las clínicas y cuentas ficticias iniciales. El operador habitual conserva el acceso a las dos clínicas que traen horarios de ejemplo. Una clínica nueva empieza sin profesionales ni horarios. El alta, el catálogo de operadores y las asignaciones requieren API y persistencia antes de habilitarse para cuentas reales.
+
+## Configuración desde Operador
+
+1. Abrí **Mi veterinaria**, elegí la clínica asignada y guardá la **Seña mínima para turnos**. El valor 0 se muestra como **Sin seña**. Las solicitudes existentes conservan su importe.
+2. En **Equipo**, usá **Agregar veterinario** y elegí presencial, virtual o ambas modalidades. Podés editar el nombre y la modalidad del profesional desde su fila.
+3. En **Mis turnos → Publicar horarios**, elegí ese profesional. El formulario solo ofrece sus modalidades habilitadas. Publicá un horario virtual futuro.
+4. Usá **Cambiar perfil** en la misma pestaña. Como **Paciente**, elegí **Solicitar turno → Virtual**, seleccioná al profesional por nombre y elegí su horario. El resumen muestra la seña vigente de esa clínica.
+
+La seña y el equipo también quedan en memoria y se reinician al recargar. Si deshabilitás una modalidad, se retiran sus horarios futuros. Las reservas y los turnos confirmados se conservan y siguen ocupando su horario. Si volvés a habilitar la modalidad, podés publicar horarios nuevos. La gestión de profesionales, sus modalidades y la configuración de clínicas todavía requiere backend para funcionar con datos reales.

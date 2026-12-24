@@ -1,3 +1,5 @@
+import { demoOperators, validateClinic, type ClinicDetails } from "./demo-clinics";
+
 export type Modality = "in-person" | "virtual";
 export const modalities: Record<Modality, string> = { "in-person": "Presencial", virtual: "Virtual" };
 export const appointmentMinutes = 30;
@@ -6,12 +8,18 @@ const minute = 60_000;
 export const demoPatient = { id: "sofia", name: "Sofía Molina" };
 
 type ClinicSettings = { deposit: number; reviewMinutes: number; paymentMinutes: number };
-export type Clinic = ClinicSettings & { id: string; name: string };
-export const veterinarians = [
-  { id: "paula", clinicId: "vetra", name: "Dra. Paula Ruiz" },
-  { id: "lucas", clinicId: "vetra", name: "Dr. Lucas Ferreyra" },
-  { id: "ines", clinicId: "parque", name: "Dra. Inés Silva" },
+export type Clinic = ClinicSettings & ClinicDetails & { id: string; operatorId: string | null };
+export type Attendance = Modality | "both";
+export type Veterinarian = { id: string; clinicId: string; name: string; attendance: Attendance };
+const initialVeterinarians: Veterinarian[] = [
+  { id: "paula", clinicId: "vetra", name: "Dra. Paula Ruiz", attendance: "both" },
+  { id: "lucas", clinicId: "vetra", name: "Dr. Lucas Ferreyra", attendance: "in-person" },
+  { id: "ines", clinicId: "parque", name: "Dra. Inés Silva", attendance: "both" },
 ];
+
+export function acceptsModality(person: Veterinarian, modality: Modality) {
+  return person.attendance === "both" || person.attendance === modality;
+}
 
 export type Slot = {
   id: string;
@@ -19,6 +27,7 @@ export type Slot = {
   veterinarianId: string;
   startsAt: number;
   modality: Modality;
+  withdrawn?: true;
 };
 
 type Phase = "needs-link" | "awaiting-payment" | "awaiting-confirmation" | "confirmed" | "expired";
@@ -38,6 +47,10 @@ export type Reservation = {
 
 type ReservationAction = { reservationId: string; clinicId: string };
 type Command =
+  | { type: "create-clinic"; details: ClinicDetails }
+  | { type: "assign-operator"; clinicId: string; operatorId: string }
+  | { type: "set-deposit"; clinicId: string; operatorId: string; deposit: number }
+  | { type: "save-veterinarian"; clinicId: string; operatorId: string; veterinarianId?: string; name: string; attendance: Attendance }
   | { type: "publish"; clinicId: string; veterinarianId: string; date: string; time: string; modality: Modality }
   | { type: "configure"; clinicId: string; settings: ClinicSettings }
   | { type: "reserve"; slotId: string; petId: number; petName: string }
@@ -49,6 +62,7 @@ export type ScheduleDispatch = (action: ScheduleAction) => void;
 type Feedback = { action: Command["type"]; message: string; error: boolean; reservationId?: string };
 export type Schedule = {
   clinics: Clinic[];
+  veterinarians: Veterinarian[];
   slots: Slot[];
   reservations: Reservation[];
   now: number;
@@ -72,8 +86,12 @@ export function dateKey(date: Date | number) {
   return `${day.getFullYear()}-${month}-${String(day.getDate()).padStart(2, "0")}`;
 }
 
-export function veterinarianName(slot: Slot) {
+export function veterinarianName(slot: Slot, veterinarians: Veterinarian[]) {
   return veterinarians.find(person => person.id === slot.veterinarianId)?.name ?? "Veterinario";
+}
+
+export function slotSupportsModality(slot: Slot, veterinarians: Veterinarian[]) {
+  return !slot.withdrawn && veterinarians.some(person => person.id === slot.veterinarianId && person.clinicId === slot.clinicId && acceptsModality(person, slot.modality));
 }
 
 function makeSlot(clinicId: string, veterinarianId: string, startsAt: number, modality: Modality): Slot {
@@ -81,16 +99,17 @@ function makeSlot(clinicId: string, veterinarianId: string, startsAt: number, mo
 }
 
 export function createDemoSchedule(enabled: boolean, now = Date.now()): Schedule {
-  const state: Schedule = { now, clinics: [], slots: [], reservations: [] };
+  const state: Schedule = { now, clinics: [], veterinarians: [], slots: [], reservations: [] };
   if (!enabled) return state;
 
   const today = new Date(now);
   const tomorrowAt = (hour: number, minutes = 0) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, hour, minutes).getTime();
   return {
     ...state,
+    veterinarians: initialVeterinarians,
     clinics: [
-      { id: "vetra", name: "Veterinaria Vetra", deposit: 4500, reviewMinutes: 30, paymentMinutes: 60 },
-      { id: "parque", name: "Veterinaria del Parque", deposit: 0, reviewMinutes: 30, paymentMinutes: 60 },
+      { id: "vetra", name: "Veterinaria Vetra", address: "Av. de la Demo 120", phone: "", email: "vetra@ejemplo.invalid", operatorId: "demo", deposit: 4500, reviewMinutes: 30, paymentMinutes: 60 },
+      { id: "parque", name: "Veterinaria del Parque", address: "Calle del Parque 240", phone: "", email: "parque@ejemplo.invalid", operatorId: "demo", deposit: 0, reviewMinutes: 30, paymentMinutes: 60 },
     ],
     slots: [
       makeSlot("vetra", "paula", tomorrowAt(9), "in-person"),
@@ -158,6 +177,49 @@ export function scheduleReducer(previous: Schedule, action: ScheduleAction): Sch
     return { ...state, ...update, feedback: { action: actionType, message, error: false, reservationId } };
   }
 
+  if (action.type === "create-clinic") {
+    if (Object.keys(validateClinic(action.details)).length) return reject("Revisá los datos de la veterinaria.");
+    const clinic: Clinic = {
+      ...action.details, id: `clinic-${state.clinics.length + 1}`, operatorId: null,
+      deposit: 0, reviewMinutes: 30, paymentMinutes: 60,
+    };
+    return accept({ clinics: [...state.clinics, clinic] }, "Veterinaria guardada.");
+  }
+
+  if (action.type === "assign-operator") {
+    if (!state.clinics.some(clinic => clinic.id === action.clinicId) || !demoOperators.some(operator => operator.id === action.operatorId)) {
+      return reject("Elegí una cuenta de operador disponible.");
+    }
+    return accept({ clinics: state.clinics.map(clinic =>
+      clinic.id === action.clinicId ? { ...clinic, operatorId: action.operatorId } : clinic,
+    ) }, "Operador asignado.");
+  }
+
+  if (action.type === "set-deposit" || action.type === "save-veterinarian") {
+    if (!state.clinics.some(clinic => clinic.id === action.clinicId && clinic.operatorId === action.operatorId)) {
+      return reject("Esta veterinaria no está asignada a tu cuenta.");
+    }
+    if (action.type === "set-deposit") {
+      if (!Number.isSafeInteger(action.deposit) || action.deposit < 0) return reject("Ingresá un importe válido de $0 o más.");
+      return accept({ clinics: state.clinics.map(clinic => clinic.id === action.clinicId ? { ...clinic, deposit: action.deposit } : clinic) }, "Seña mínima actualizada.");
+    }
+    const name = action.name.trim();
+    if (!name || !["in-person", "virtual", "both"].includes(action.attendance)) return reject("Ingresá el nombre y la modalidad de atención.");
+    const existing = state.veterinarians.find(person => person.id === action.veterinarianId && person.clinicId === action.clinicId);
+    if (action.veterinarianId && !existing) return reject("El profesional no pertenece a esta veterinaria.");
+    const person: Veterinarian = {
+      id: existing?.id ?? `veterinarian-${state.veterinarians.length + 1}`,
+      clinicId: action.clinicId, name, attendance: action.attendance,
+    };
+    return accept({
+      veterinarians: existing ? state.veterinarians.map(item => item.id === person.id ? person : item) : [...state.veterinarians, person],
+      slots: existing && existing.attendance !== person.attendance ? state.slots.map(slot =>
+        slot.veterinarianId === person.id && slot.startsAt > state.now && !acceptsModality(person, slot.modality)
+          ? { ...slot, withdrawn: true as const } : slot,
+      ) : state.slots,
+    }, existing ? "Veterinario actualizado." : "Veterinario agregado.");
+  }
+
   if (action.type === "configure") {
     const { deposit, reviewMinutes, paymentMinutes } = action.settings;
     if (!state.clinics.some(clinic => clinic.id === action.clinicId) || !Number.isSafeInteger(deposit) || deposit < 0 ||
@@ -169,15 +231,19 @@ export function scheduleReducer(previous: Schedule, action: ScheduleAction): Sch
 
   if (action.type === "publish") {
     const startsAt = new Date(`${action.date}T${action.time}`).getTime();
-    const belongsToClinic = veterinarians.some(person => person.id === action.veterinarianId && person.clinicId === action.clinicId);
+    const provider = state.veterinarians.find(person => person.id === action.veterinarianId && person.clinicId === action.clinicId);
+    const belongsToClinic = Boolean(provider);
     if (!belongsToClinic || !state.clinics.some(clinic => clinic.id === action.clinicId) || !Number.isFinite(startsAt) || startsAt <= state.now) {
       return reject("Elegí un veterinario de la clínica y una fecha y hora futuras.");
     }
+    if (!provider || !acceptsModality(provider, action.modality)) return reject("El veterinario no atiende en esa modalidad.");
+    const active = activeReservations(state.reservations);
     if (state.slots.some(slot => slot.veterinarianId === action.veterinarianId &&
-        Math.abs(slot.startsAt - startsAt) < appointmentMinutes * minute)) {
+        (!slot.withdrawn || active.has(slot.id)) && Math.abs(slot.startsAt - startsAt) < appointmentMinutes * minute)) {
       return reject(`Ese horario se superpone con otro del mismo veterinario. Cada turno dura ${appointmentMinutes} minutos.`);
     }
-    const slot = makeSlot(action.clinicId, action.veterinarianId, startsAt, action.modality);
+    const original = makeSlot(action.clinicId, action.veterinarianId, startsAt, action.modality);
+    const slot = { ...original, id: `${original.id}-${state.slots.length + 1}` };
     return accept({ slots: [...state.slots, slot] }, "Horario publicado. Ya aparece en el calendario del paciente.");
   }
 
@@ -185,7 +251,7 @@ export function scheduleReducer(previous: Schedule, action: ScheduleAction): Sch
     const slot = state.slots.find(item => item.id === action.slotId);
     const clinic = state.clinics.find(item => item.id === slot?.clinicId);
     const existing = activeReservations(state.reservations).get(action.slotId);
-    if (!slot || !clinic || slot.startsAt <= state.now || existing) {
+    if (!slot || !clinic || slot.startsAt <= state.now || existing || !slotSupportsModality(slot, state.veterinarians)) {
       return reject("El horario ya no está disponible. Elegí otro para enviar la solicitud.");
     }
     if (!Number.isSafeInteger(action.petId) || action.petId < 1 || !action.petName.trim()) return reject("Elegí una mascota para el turno.");

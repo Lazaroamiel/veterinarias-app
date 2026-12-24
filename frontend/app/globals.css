@@ -347,3 +347,28 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
   .schedule-fields select, .schedule-fields input { font-size: 16px; }
   .operator-schedule-intro .schedule-actions { margin-top: 0; }
 }
+.clinic-entry {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.clinic-entry .schedule-meta { margin-top: 0; }
+.clinic-entry h2 + .schedule-meta { margin-top: 4px; }
+.clinic-entry .clinic-open { justify-self: end; }
+@media (min-width: 1040px) {
+  .clinic-entry { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, 1fr) auto; }
+  .team-entry { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; }
+}
+@media (max-width: 520px) {
+  .clinic-entry { grid-template-columns: minmax(0, 1fr); }
+  .clinic-entry .clinic-open { justify-self: start; }
+}
+.clinic-contact { color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.clinic-open { display: inline-flex; align-items: center; justify-content: center; gap: 8px; justify-self: start; min-height: 44px; }
+.clinic-form-fields { align-items: start; }
+.clinic-profile { overflow-wrap: anywhere; }
+.clinic-profile h2:not(:first-child) { margin-top: 20px; }
+.clinic-profile .clinic-contact { margin-top: 8px; }
+.clinic-profile form { margin-top: 16px; }

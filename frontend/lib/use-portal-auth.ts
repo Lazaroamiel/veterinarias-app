@@ -3,8 +3,14 @@
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { demoMode, getAuthClient, getProfile, isRole, type Profile, type Role } from "./session";
+import { demoOperators, type DemoOperatorId } from "./demo-clinics";
 
 export type FormMode = "login" | "signup" | "forgot" | "reset";
+
+function demoProfile(role: Role, operatorId: string | null): Profile {
+  const operator = role === "admin" ? demoOperators.find(account => account.id === operatorId) ?? demoOperators[0] : undefined;
+  return { id: operator?.id ?? "demo", role, email: operator?.email ?? "demo@ejemplo.invalid" };
+}
 
 export function usePortalAuth() {
   const [client, setClient] = useState<SupabaseClient | null>(null);
@@ -25,7 +31,7 @@ export function usePortalAuth() {
       try {
         if (demoMode) {
           const role = sessionStorage.getItem("vet-demo-role");
-          if (isRole(role) && active) setProfile({ id: "demo", role, email: "demo@ejemplo.invalid" });
+          if (isRole(role) && active) setProfile(demoProfile(role, sessionStorage.getItem("vet-demo-operator")));
           return;
         }
         const isRecovery = new URLSearchParams(window.location.search).get("auth") === "recovery";
@@ -86,10 +92,13 @@ export function usePortalAuth() {
     return () => { active = false; };
   }, [token, mode, attempt]);
 
-  function chooseDemo(role: Role) {
+  function chooseDemo(role: Role, operatorId?: DemoOperatorId) {
     if (!demoMode) return;
     sessionStorage.setItem("vet-demo-role", role);
-    setProfile({ id: "demo", role, email: "demo@ejemplo.invalid" });
+    const selected = demoProfile(role, operatorId ?? null);
+    if (role === "admin") sessionStorage.setItem("vet-demo-operator", selected.id);
+    else sessionStorage.removeItem("vet-demo-operator");
+    setProfile(selected);
   }
 
   function changeMode(next: FormMode) {
@@ -152,6 +161,7 @@ export function usePortalAuth() {
         if (logoutError) throw logoutError;
       }
       sessionStorage.removeItem("vet-demo-role");
+      sessionStorage.removeItem("vet-demo-operator");
       setToken(null);
       setProfile(null);
       setMode("login");

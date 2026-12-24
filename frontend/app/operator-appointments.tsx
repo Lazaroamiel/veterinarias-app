@@ -3,11 +3,12 @@
 import { CalendarPlus, ClipboardList } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import {
-  activeReservations, appointmentMinutes, dateKey, depositLabel, isPending, modalities, pendingLabel, slotStatus, timeLabel, veterinarianName, veterinarians,
+  acceptsModality, activeReservations, appointmentMinutes, dateKey, depositLabel, isPending, modalities, pendingLabel, slotStatus, slotSupportsModality, timeLabel, veterinarianName,
   type Clinic, type Modality, type Reservation, type Schedule, type ScheduleDispatch, type Slot,
 } from "../lib/demo-appointments";
 import { AppointmentCalendar, AppointmentDay } from "./appointment-calendar";
 import { AppointmentFacts, ReservationDeadline, ScheduleFeedback, ScheduleLegend, StatusTag } from "./appointment-ui";
+import { OperatorClinicPicker } from "./operator-clinic-setup";
 
 export type OperatorAppointmentView = "agenda" | "publish" | "pending";
 const viewTitles = { agenda: "Mis turnos", publish: "Publicar horarios", pending: "Solicitudes pendientes" };
@@ -44,15 +45,7 @@ export function OperatorAppointments({ view, schedule, dispatch, clinicId, onCli
         </div>}
       </div>
 
-      <div className="schedule-panel clinic-picker schedule-fields">
-        <div>
-          <label htmlFor="appointment-clinic">Clínica de demostración</label>
-          <select id="appointment-clinic" value={clinic.id} onChange={event => onClinicChange(event.target.value)}>
-            {schedule.clinics.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        </div>
-        <p className="schedule-meta">Seña mínima: <strong>{depositLabel(clinic.deposit)}</strong></p>
-      </div>
+      <OperatorClinicPicker clinics={schedule.clinics} clinic={clinic} onChange={onClinicChange} />
 
       {view === "agenda" && <OperatorAgenda key={clinic.id} clinic={clinic} slots={slots} schedule={schedule} dispatch={dispatch} />}
       {view === "publish" && <PublishHours key={clinic.id} clinic={clinic} schedule={schedule} dispatch={dispatch} />}
@@ -62,7 +55,7 @@ export function OperatorAppointments({ view, schedule, dispatch, clinicId, onCli
           {pending.length === 0 ? <p className="notice">No hay solicitudes pendientes para esta clínica.</p> : (
             <div className="schedule-stack">
               {pending.map(({ reservation, slot }) => (
-                <OperatorRequest key={reservation.id} reservation={reservation} slot={slot} dispatch={dispatch} feedback={feedback?.reservationId === reservation.id ? feedback : undefined} />
+                <OperatorRequest key={reservation.id} reservation={reservation} slot={slot} veterinarian={veterinarianName(slot, schedule.veterinarians)} dispatch={dispatch} feedback={feedback?.reservationId === reservation.id ? feedback : undefined} />
               ))}
             </div>
           )}
@@ -76,7 +69,7 @@ export function OperatorAppointments({ view, schedule, dispatch, clinicId, onCli
                       <h3>{reservation.patientName} · {reservation.petName}</h3>
                       <StatusTag status={reservation.phase === "expired" ? "expired" : "confirmed"} />
                     </div>
-                    <AppointmentFacts slot={slot} pet={reservation.petName} deposit={reservation.deposit} />
+                    <AppointmentFacts slot={slot} veterinarian={veterinarianName(slot, schedule.veterinarians)} pet={reservation.petName} deposit={reservation.deposit} />
                     <ReservationDeadline reservation={reservation} />
                   </article>
                 ))}
@@ -97,24 +90,23 @@ function OperatorAgenda({ clinic, slots, schedule, dispatch }: {
 }) {
   const [selectedDate, setSelectedDate] = useState(() => new Date(schedule.now));
   const active = activeReservations(schedule.reservations);
-  const visibleSlots = slots.filter(slot => slot.startsAt > schedule.now || active.has(slot.id));
+  const visibleSlots = slots.filter(slot => active.has(slot.id) || (slot.startsAt > schedule.now && slotSupportsModality(slot, schedule.veterinarians)));
   const daySlots = visibleSlots.filter(slot => dateKey(slot.startsAt) === dateKey(selectedDate));
 
   function saveSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     dispatch({ type: "configure", clinicId: clinic.id, now: Date.now(), settings: {
-      deposit: Number(form.get("deposit")), reviewMinutes: Number(form.get("reviewMinutes")), paymentMinutes: Number(form.get("paymentMinutes")),
+      deposit: clinic.deposit, reviewMinutes: Number(form.get("reviewMinutes")), paymentMinutes: Number(form.get("paymentMinutes")),
     } });
   }
 
   return (
     <>
       <details className="schedule-panel schedule-settings">
-        <summary>Configurar seña y plazos (demo)</summary>
+        <summary>Configurar plazos (demo)</summary>
         <form onSubmit={saveSettings}>
           <div className="schedule-fields">
-            <div><label htmlFor="clinic-deposit">Seña mínima (ARS)</label><input id="clinic-deposit" name="deposit" type="number" required min={0} step={1} defaultValue={clinic.deposit} /></div>
             <div><label htmlFor="clinic-review">Plazo para atender (minutos)</label><input id="clinic-review" name="reviewMinutes" type="number" required min={1} step={1} defaultValue={clinic.reviewMinutes} /></div>
             <div><label htmlFor="clinic-payment">Plazo para pagar (minutos)</label><input id="clinic-payment" name="paymentMinutes" type="number" required min={1} step={1} defaultValue={clinic.paymentMinutes} /></div>
           </div>
@@ -134,7 +126,7 @@ function OperatorAgenda({ clinic, slots, schedule, dispatch }: {
                 return (
                   <li key={slot.id} className={`booking-slot ${status}`}>
                     <div>
-                      <strong>{timeLabel.format(slot.startsAt)} · {veterinarianName(slot)}</strong>
+                      <strong>{timeLabel.format(slot.startsAt)} · {veterinarianName(slot, schedule.veterinarians)}</strong>
                       <p>{modalities[slot.modality]}{reservation ? ` · ${reservation.petName}` : ""}</p>
                       {reservation && isPending(reservation) && <p>{pendingLabel(reservation)}</p>}
                     </div>
@@ -151,7 +143,12 @@ function OperatorAgenda({ clinic, slots, schedule, dispatch }: {
 }
 
 function PublishHours({ clinic, schedule, dispatch }: { clinic: Clinic; schedule: Schedule; dispatch: ScheduleDispatch }) {
-  const providers = veterinarians.filter(person => person.clinicId === clinic.id);
+  const providers = schedule.veterinarians.filter(person => person.clinicId === clinic.id);
+  const [veterinarianId, setVeterinarianId] = useState("");
+  const [modality, setModality] = useState("");
+  const provider = providers.length === 1 ? providers[0] : providers.find(person => person.id === veterinarianId);
+  const enabledModalities = provider ? (Object.keys(modalities) as Modality[]).filter(mode => acceptsModality(provider, mode)) : [];
+  if (providers.length === 0) return <p className="notice">Agregá un veterinario en Equipo para publicar horarios.</p>;
 
   function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -168,30 +165,31 @@ function PublishHours({ clinic, schedule, dispatch }: { clinic: Clinic; schedule
       <div className="schedule-fields">
         <div>
           <label htmlFor="publish-veterinarian">Veterinario</label>
-          <select id="publish-veterinarian" name="veterinarian" required defaultValue={providers.length === 1 ? providers[0].id : ""}>
+          <select id="publish-veterinarian" name="veterinarian" required value={provider?.id ?? ""} onChange={event => { setVeterinarianId(event.target.value); setModality(""); }}>
             <option value="" disabled>Elegí un veterinario</option>
             {providers.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
           </select>
         </div>
         <div>
           <label htmlFor="publish-modality">Modalidad</label>
-          <select id="publish-modality" name="modality" required defaultValue="">
+          <select id="publish-modality" name="modality" required disabled={!provider} value={modality} onChange={event => setModality(event.target.value)}>
             <option value="" disabled>Elegí la modalidad</option>
-            {Object.entries(modalities).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+            {enabledModalities.map(mode => <option key={mode} value={mode}>{modalities[mode]}</option>)}
           </select>
         </div>
         <div><label htmlFor="publish-date">Fecha</label><input id="publish-date" name="date" type="date" required min={dateKey(schedule.now)} /></div>
         <div><label htmlFor="publish-time">Hora</label><input id="publish-time" name="time" type="time" required /></div>
       </div>
-      <div className="schedule-actions"><button type="submit" className="primary short">Publicar horario</button></div>
+      <div className="schedule-actions"><button type="submit" className="primary short" disabled={!provider}>Publicar horario</button></div>
       <ScheduleFeedback feedback={schedule.feedback?.action === "publish" ? schedule.feedback : undefined} />
     </form>
   );
 }
 
-function OperatorRequest({ reservation, slot, dispatch, feedback }: {
+function OperatorRequest({ reservation, slot, veterinarian, dispatch, feedback }: {
   reservation: Reservation;
   slot: Slot;
+  veterinarian: string;
   dispatch: ScheduleDispatch;
   feedback: Schedule["feedback"];
 }) {
@@ -208,7 +206,7 @@ function OperatorRequest({ reservation, slot, dispatch, feedback }: {
     <article className="schedule-panel operator-request">
       <div className="schedule-record-heading"><h2>{reservation.patientName} · {reservation.petName}</h2><StatusTag status="reserved" /></div>
       <p className="schedule-meta"><strong>{pendingLabel(reservation)}</strong></p>
-      <AppointmentFacts slot={slot} pet={reservation.petName} patientName={reservation.patientName} deposit={reservation.deposit} />
+      <AppointmentFacts slot={slot} veterinarian={veterinarian} pet={reservation.petName} patientName={reservation.patientName} deposit={reservation.deposit} />
       <ReservationDeadline reservation={reservation} />
 
       {reservation.phase === "needs-link" && (
