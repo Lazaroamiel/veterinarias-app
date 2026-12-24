@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { dateLabel, deadlineLabel, depositLabel, modalities, timeLabel, type Reservation, type Schedule, type Slot, type SlotStatus } from "../lib/demo-appointments";
 
-const statusLabels = { available: "Disponible", reserved: "Reservado", confirmed: "Confirmado", expired: "Vencido", cancelled: "Cancelado" };
+const statusLabels = { available: "Disponible", reserved: "Reservado", confirmed: "Confirmado", attended: "Atendido", expired: "Vencido", cancelled: "Cancelado" };
 
 export function StatusTag({ status, patient = false }: { status: SlotStatus | "expired" | "cancelled"; patient?: boolean }) {
   return (
@@ -18,6 +18,7 @@ export function ScheduleLegend() {
       <StatusTag status="available" />
       <StatusTag status="reserved" />
       <StatusTag status="confirmed" />
+      <StatusTag status="attended" />
     </div>
   );
 }

@@ -30,7 +30,9 @@ export type Slot = {
   withdrawn?: true;
 };
 
-type Phase = "needs-link" | "awaiting-payment" | "awaiting-confirmation" | "confirmed" | "expired" | "cancelled";
+type Phase = "needs-link" | "awaiting-payment" | "awaiting-confirmation" | "confirmed" | "attended" | "expired" | "cancelled";
+type CareDetails = { internalNote: string; familyInstructions: string; followUpDate: string };
+export type CompletedCare = CareDetails & { completedAt: number; veterinarian: string };
 export type Reservation = {
   id: string;
   slotId: string;
@@ -45,6 +47,8 @@ export type Reservation = {
   expiresAt: number | null;
   paymentLink?: string;
   demoPaymentReported?: boolean;
+  videoUrl?: string;
+  care?: CompletedCare;
 };
 
 type ReservationAction = { reservationId: string; clinicId: string };
@@ -64,6 +68,7 @@ type Command =
   | ({ type: "send-link"; link: string } & ReservationAction)
   | { type: "report-payment"; reservationId: string }
   | ({ type: "cancel-reservation"; operatorId: string } & ReservationAction)
+  | ({ type: "complete-care"; operatorId: string; details: CareDetails } & ReservationAction)
   | ({ type: "verify-payment" | "confirm" | "simulate-expiry" } & ReservationAction);
 export type ScheduleAction = Command & { now: number } | { type: "tick"; now: number } | { type: "clear-feedback" };
 export type ScheduleDispatch = (action: ScheduleAction) => void;
@@ -78,7 +83,7 @@ export type Schedule = {
   feedback?: Feedback;
 };
 
-export type SlotStatus = "available" | "reserved" | "confirmed";
+export type SlotStatus = "available" | "reserved" | "confirmed" | "attended";
 
 export const dateLabel = new Intl.DateTimeFormat("es-AR", { dateStyle: "long" });
 export const timeLabel = new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -132,7 +137,7 @@ export function createDemoSchedule(enabled: boolean, now = Date.now()): Schedule
 }
 
 export function isPending(reservation: Reservation) {
-  return reservation.phase !== "expired" && reservation.phase !== "confirmed" && reservation.phase !== "cancelled";
+  return reservation.phase === "needs-link" || reservation.phase === "awaiting-payment" || reservation.phase === "awaiting-confirmation";
 }
 
 export function isActiveAppointment(reservation: Reservation, slot: Slot, now: number) {
@@ -148,16 +153,24 @@ export function hasActiveAppointment(schedule: Schedule, matches: (reservation: 
 }
 
 export function activeReservations(reservations: Reservation[]) {
-  return new Map(reservations.filter(reservation => isPending(reservation) || reservation.phase === "confirmed").map(reservation => [reservation.slotId, reservation]));
+  return new Map(reservations.filter(reservation => isPending(reservation) || reservation.phase === "confirmed" || reservation.phase === "attended").map(reservation => [reservation.slotId, reservation]));
 }
 
 export function slotStatus(reservation?: Reservation): SlotStatus {
-  if (reservation?.phase === "confirmed") return "confirmed";
+  if (reservation?.phase === "confirmed" || reservation?.phase === "attended") return reservation.phase;
   return reservation && isPending(reservation) ? "reserved" : "available";
 }
 
 export function reservationStatus(reservation: Reservation) {
   return reservation.phase === "cancelled" || reservation.phase === "expired" ? reservation.phase : slotStatus(reservation);
+}
+
+export function clinicAppointmentRows(schedule: Schedule, clinicId: string) {
+  const slots = new Map(schedule.slots.filter(slot => slot.clinicId === clinicId).map(slot => [slot.id, slot]));
+  return schedule.reservations.flatMap(reservation => {
+    const slot = slots.get(reservation.slotId);
+    return slot ? [{ reservation, slot }] : [];
+  });
 }
 
 export function pendingLabel(reservation: Reservation) {
@@ -166,7 +179,7 @@ export function pendingLabel(reservation: Reservation) {
   return "Falta confirmar";
 }
 
-function validPaymentLink(link: string) {
+export function validHttpsLink(link: string) {
   try {
     const url = new URL(link);
     return url.protocol === "https:" && !url.username && !url.password;
@@ -359,8 +372,24 @@ export function scheduleReducer(previous: Schedule, action: ScheduleAction): Sch
     return accept({ reservations: state.reservations.map(item => item.id === reservationId ? { ...item, ...update } : item) }, message, reservationId);
   }
 
-  if (action.type === "cancel-reservation") {
+  if (action.type === "complete-care" || action.type === "cancel-reservation") {
     if (clinic.archived || clinic.operatorId !== action.operatorId) return reject("Esta veterinaria no está asignada a tu cuenta.");
+    if (action.type === "complete-care") {
+      if (reservation.phase !== "confirmed" || reservation.care) return reject("Solo podés registrar una atención para un turno confirmado.");
+      const internalNote = action.details.internalNote.trim();
+      const familyInstructions = action.details.familyInstructions.trim();
+      const followUpDate = action.details.followUpDate.trim();
+      if (!internalNote) return reject("Ingresá una nota interna para guardar la atención.");
+      if (followUpDate) {
+        const selected = new Date(`${followUpDate}T12:00:00`);
+        if (!Number.isFinite(selected.getTime()) || dateKey(selected) !== followUpDate) return reject("Ingresá una fecha de control válida.");
+      }
+      return updateReservation({
+        phase: "attended",
+        expiresAt: null,
+        care: { internalNote, familyInstructions, followUpDate, completedAt: state.now, veterinarian: veterinarianName(slot, state.veterinarians) },
+      }, "Atención guardada en la ficha de la mascota.");
+    }
     if (!isActiveAppointment(reservation, slot, state.now)) return reject("El turno ya no está activo.");
     return updateReservation({ phase: "cancelled", expiresAt: null }, "Turno cancelado. Quedó registrado en el historial.");
   }
@@ -368,7 +397,7 @@ export function scheduleReducer(previous: Schedule, action: ScheduleAction): Sch
 
   switch (action.type) {
     case "send-link":
-      if (reservation.phase !== "needs-link" || !validPaymentLink(action.link.trim())) return reject("Ingresá un link HTTPS válido para la seña.");
+      if (reservation.phase !== "needs-link" || !validHttpsLink(action.link.trim())) return reject("Ingresá un link HTTPS válido para la seña.");
       return updateReservation({
         phase: "awaiting-payment", paymentLink: action.link.trim(),
         expiresAt: Math.min(slot.startsAt, state.now + clinic.paymentMinutes * minute),

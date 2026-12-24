@@ -3,12 +3,13 @@
 import { ArrowRight, PawPrint } from "lucide-react";
 import { useState } from "react";
 import {
-  dateLabel, demoPatient, modalities, reservationStatus, timeLabel, veterinarianName,
+  clinicAppointmentRows, dateLabel, demoPatient, modalities, reservationStatus, timeLabel, veterinarianName,
   type Clinic, type Reservation, type Schedule, type Slot,
 } from "../lib/demo-appointments";
 import { StatusTag } from "./appointment-ui";
 import { OperatorClinicPicker } from "./operator-clinic-setup";
 import { PetPhoto, petAgeLabel, type Pet } from "./pets-section";
+import { CareRecord } from "./operator-care";
 
 type Visit = { reservation: Reservation; slot: Slot };
 type PatientRecord = { key: string; name: string; pet?: Pet; owner: Reservation; visits: Visit[] };
@@ -18,12 +19,8 @@ export function patientRecordKey(reservation: Reservation) {
 }
 
 function clinicPatients(schedule: Schedule, clinicId: string, pets: Pet[]) {
-  const slots = new Map(schedule.slots.filter(slot => slot.clinicId === clinicId).map(slot => [slot.id, slot]));
   const familyPets = new Map(pets.map(pet => [pet.id, pet]));
-  const visits = schedule.reservations.flatMap(reservation => {
-    const slot = slots.get(reservation.slotId);
-    return slot ? [{ reservation, slot }] : [];
-  }).sort((a, b) => b.slot.startsAt - a.slot.startsAt);
+  const visits = clinicAppointmentRows(schedule, clinicId).sort((a, b) => b.slot.startsAt - a.slot.startsAt);
   const records = new Map<string, PatientRecord>();
   for (const visit of visits) {
     const { reservation } = visit;
@@ -132,9 +129,10 @@ function PetRecord({ record, clinic, veterinarians }: { record: PatientRecord; c
             <li key={reservation.id} className="schedule-panel patient-list-entry">
               <div>
                 <strong>{dateLabel.format(slot.startsAt)} · {timeLabel.format(slot.startsAt)}</strong>
-                <p className="schedule-meta">{veterinarianName(slot, veterinarians)} · {modalities[slot.modality]}</p>
+                <p className="schedule-meta">{reservation.care?.veterinarian ?? veterinarianName(slot, veterinarians)} · {modalities[slot.modality]}</p>
               </div>
               <StatusTag status={reservationStatus(reservation)} />
+              {reservation.care && <CareRecord care={reservation.care} />}
             </li>
           ))}
         </ul>

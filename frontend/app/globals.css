@@ -267,7 +267,7 @@
 
 .schedule-fields > div { min-width: 0; }
 .schedule-fields label { display: block; margin: 0 0 5px; font-size: 13px; font-weight: 650; }
-.schedule-fields select, .schedule-fields input {
+.schedule-fields select, .schedule-fields input, .schedule-fields textarea {
   min-width: 0;
   width: 100%;
   min-height: 44px;
@@ -280,7 +280,7 @@
 }
 
 .schedule-fields select:disabled { background: var(--bg); }
-.schedule-fields select:focus-visible { outline: 3px solid #8a58b6; outline-offset: 3px; }
+.schedule-fields select:focus-visible, .schedule-fields textarea:focus-visible { outline: 3px solid #8a58b6; outline-offset: 3px; }
 .booking-availability { grid-column: 1 / -1; margin: 0; }
 .schedule-panel > .schedule-fields, .schedule-settings form { margin-top: 14px; }
 .schedule-stack { display: grid; gap: 12px; margin-top: 12px; }
@@ -301,12 +301,18 @@
 .schedule-payment { margin-top: 12px; padding: 12px; border-radius: 10px; background: var(--bg); }
 .schedule-payment.schedule-fields { grid-template-columns: minmax(0, 1fr); }
 .schedule-payment .schedule-actions { margin-top: 8px; }
-.appointment-shortcut { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; text-align: left; }
+.patient-turn-shortcut { width: 100%; text-align: left; }
+.patient-turn-summary { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.patient-turn-summary .schedule-meta { margin: 0; }
+.patient-turn-time { font-size: 14px; font-weight: 650; color: var(--ink); }
+.patient-turn-detail { margin-top: 8px; }
+.patient-turn-detail a { color: var(--accent); font-weight: 650; }
 
 .schedule-badge, .booking-slot { --slot-bg: var(--bg); --slot-text: var(--muted); --slot-line: var(--line); }
 .schedule-badge.available, .booking-slot.available { --slot-bg: #e8f5ed; --slot-text: #205c38; --slot-line: #c5dfce; }
 .schedule-badge.reserved, .booking-slot.reserved { --slot-bg: #fff3d7; --slot-text: #73500a; --slot-line: #ecd59e; }
 .schedule-badge.confirmed, .booking-slot.confirmed { --slot-bg: #fbe8e9; --slot-text: #862f3e; --slot-line: #eac6cd; }
+.schedule-badge.attended, .booking-slot.attended { --slot-bg: var(--accent-soft); --slot-text: var(--accent-hover); --slot-line: #d8c7e7; }
 
 .schedule-badge {
   display: inline-flex;
@@ -344,8 +350,9 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
 
 @media (max-width: 520px) {
   .schedule-panel, .schedule-record { padding: 14px; }
-  .schedule-fields select, .schedule-fields input { font-size: 16px; }
+  .schedule-fields select, .schedule-fields input, .schedule-fields textarea { font-size: 16px; }
   .operator-schedule-intro .schedule-actions { margin-top: 0; }
+  .patient-turn-layout .appointment-panel { order: -1; }
 }
 .clinic-entry {
   display: grid;
@@ -358,8 +365,8 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
 .clinic-entry h2 + .schedule-meta { margin-top: 4px; }
 .clinic-entry .clinic-open { justify-self: end; }
 .record-buttons { display: flex; align-items: center; gap: 8px; }
-.clinic-form-actions { justify-content: center; margin-top: 18px; }
-.clinic-form-actions button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; padding: 8px 16px; }
+.clinic-form-actions, .care-form-actions { justify-content: center; margin-top: 18px; }
+.clinic-form-actions button, .care-form-actions button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; padding: 8px 16px; }
 .record-danger { color: #a43a33; min-height: 44px; }
 .record-confirmation { width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .record-confirmation p { margin: 0 0 8px; }
@@ -381,6 +388,15 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
 .booking-slot:has(.slot-details) { flex-wrap: wrap; }
 .slot-details { flex-basis: 100%; min-width: 0; }
 .slot-details summary { cursor: pointer; color: var(--accent); font-weight: 650; padding: 6px 0; }
+.operator-home-blocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 16px; margin-bottom: 20px; }
+.care-form, .care-record { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.care-form h3, .care-record h3 { font-size: 17px; margin: 0 0 8px; }
+.care-form .schedule-fields { grid-template-columns: minmax(0, 1fr); }
+.care-form textarea { resize: vertical; }
+.care-notes { display: grid; gap: 10px; margin: 12px 0 0; }
+.care-notes dt { font-size: 13px; font-weight: 650; }
+.care-notes dd { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.patient-list-entry .care-record { flex-basis: 100%; min-width: 0; }
 @media (min-width: 1040px) {
   .clinic-entry { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, 1fr) auto; }
   .team-entry { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; }

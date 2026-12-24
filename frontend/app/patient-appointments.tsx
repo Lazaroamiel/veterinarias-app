@@ -3,7 +3,7 @@
 import { CalendarPlus, PawPrint } from "lucide-react";
 import { useState } from "react";
 import {
-  acceptsModality, activeReservations, dateKey, dateLabel, demoPatient, depositLabel, modalities, reservationStatus, slotStatus, timeLabel, veterinarianName,
+  acceptsModality, activeReservations, dateKey, dateLabel, demoPatient, depositLabel, modalities, reservationStatus, slotStatus, timeLabel, validHttpsLink, veterinarianName,
   type Modality, type Reservation, type Schedule, type ScheduleDispatch, type Slot,
 } from "../lib/demo-appointments";
 import { AppointmentCalendar, AppointmentDay } from "./appointment-calendar";
@@ -12,7 +12,7 @@ import type { Pet } from "./pets-section";
 
 const turnLabel = { singular: "turno", plural: "turnos" };
 const slotLabel = { singular: "horario", plural: "horarios" };
-const shortDate = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short" });
+const shortDate = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", year: "numeric" });
 
 export function PatientAppointments({ schedule, dispatch, onRequest }: {
   schedule: Schedule;
@@ -37,17 +37,16 @@ export function PatientAppointments({ schedule, dispatch, onRequest }: {
       {otherRows.length > 0 && (
         <section className="schedule-panel appointment-shortcuts">
           <h2>Turnos en otras fechas</h2>
-          <div className="schedule-actions">
+          <div className="schedule-stack">
             {otherRows.map(({ reservation, slot }) => (
-              <button type="button" key={reservation.id} className="secondary appointment-shortcut" onClick={() => setSelectedDate(new Date(slot.startsAt))}>
-                <span>{reservation.petName} · {shortDate.format(slot.startsAt)} · {timeLabel.format(slot.startsAt)}</span>
-                <StatusTag patient status={reservationStatus(reservation)} />
+              <button type="button" key={reservation.id} className="secondary patient-turn-shortcut" onClick={() => setSelectedDate(new Date(slot.startsAt))}>
+                <PatientTurnSummary reservation={reservation} slot={slot} veterinarian={reservation.care?.veterinarian ?? veterinarianName(slot, schedule.veterinarians)} />
               </button>
             ))}
           </div>
         </section>
       )}
-      <div className="appointments-layout">
+      <div className="appointments-layout patient-turn-layout">
         <AppointmentCalendar now={schedule.now} selectedDate={selectedDate} onSelectDate={setSelectedDate} dates={rows.map(({ slot }) => slot.startsAt)} entryLabel={turnLabel} />
         <AppointmentDay selectedDate={selectedDate}>
           {selectedRows.length === 0 ? <p className="appointment-empty">No hay turnos para este día</p> : (
@@ -63,6 +62,16 @@ export function PatientAppointments({ schedule, dispatch, onRequest }: {
   );
 }
 
+function PatientTurnSummary({ reservation, slot, veterinarian }: { reservation: Reservation; slot: Slot; veterinarian: string }) {
+  return (
+    <span className="patient-turn-summary">
+      <span className="schedule-record-heading"><strong>{reservation.petName}</strong><StatusTag patient status={reservationStatus(reservation)} /></span>
+      <span className="patient-turn-time">{shortDate.format(slot.startsAt)} · {timeLabel.format(slot.startsAt)}</span>
+      <span className="schedule-meta">{veterinarian} · {modalities[slot.modality]}</span>
+    </span>
+  );
+}
+
 function PatientReservation({ reservation, slot, schedule, dispatch }: {
   reservation: Reservation;
   slot: Slot;
@@ -71,18 +80,35 @@ function PatientReservation({ reservation, slot, schedule, dispatch }: {
 }) {
   const [showPayment, setShowPayment] = useState(false);
   const clinic = schedule.clinics.find(item => item.id === slot.clinicId);
+  const veterinarian = reservation.care?.veterinarian ?? veterinarianName(slot, schedule.veterinarians);
+  const instructions = reservation.care?.familyInstructions;
+  const followUp = reservation.care?.followUpDate;
+  const videoUrl = reservation.videoUrl && validHttpsLink(reservation.videoUrl) ? reservation.videoUrl : undefined;
   return (
     <article className="schedule-record">
-      <div className="schedule-record-heading">
-        <h3>{reservation.petName}</h3>
-        <StatusTag patient status={reservationStatus(reservation)} />
-      </div>
-      <AppointmentFacts slot={slot} veterinarian={veterinarianName(slot, schedule.veterinarians)} pet={reservation.petName} clinicName={clinic?.name} deposit={reservation.deposit} />
+      <PatientTurnSummary reservation={reservation} slot={slot} veterinarian={veterinarian} />
+      <details className="slot-details patient-turn-detail">
+        <summary aria-label={`Detalle del turno de ${reservation.petName}`}>Detalle del turno</summary>
+        <dl className="schedule-facts">
+          {clinic && <div><dt>Veterinaria</dt><dd>{clinic.name}</dd></div>}
+          <div><dt>Seña</dt><dd>{depositLabel(reservation.deposit)}</dd></div>
+        </dl>
       <ReservationDeadline reservation={reservation} />
       {reservation.phase === "needs-link" && <p className="schedule-meta">Cuando la veterinaria envíe el link de pago de la seña, aparecerá acá.</p>}
       {reservation.phase === "awaiting-confirmation" && <p className="schedule-meta">{reservation.deposit > 0 ? "La veterinaria verificó el pago. Falta confirmar el turno." : "La veterinaria va a revisar tu solicitud. No hay seña que pagar."}</p>}
       {reservation.phase === "expired" && <p className="schedule-meta">La reserva venció. Podés solicitar otro horario.</p>}
       {reservation.phase === "cancelled" && <p className="schedule-meta">La veterinaria canceló el turno. Podés solicitar otro horario.</p>}
+      {reservation.phase === "confirmed" && (slot.modality === "in-person" ? (
+        <p className="schedule-meta">Presentate en {clinic?.address ?? "la veterinaria"} el día del turno.</p>
+      ) : videoUrl ? (
+        <p className="schedule-meta"><a href={videoUrl} target="_blank" rel="noreferrer">Ingresar a la consulta virtual</a></p>
+      ) : <p className="schedule-meta">El enlace de acceso aparecerá acá cuando la veterinaria lo comparta.</p>)}
+      {reservation.phase === "attended" && (
+        <dl className="care-notes">
+          <div><dt>Indicaciones para la familia</dt><dd>{instructions || "La veterinaria no compartió indicaciones para este turno."}</dd></div>
+          {followUp && <div><dt>Fecha del próximo control</dt><dd>{dateLabel.format(new Date(`${followUp}T12:00:00`))}</dd></div>}
+        </dl>
+      )}
       {reservation.phase === "awaiting-payment" && (reservation.demoPaymentReported ? (
         <p className="schedule-meta">Pago de demostración informado. La veterinaria todavía debe verificarlo.</p>
       ) : <>
@@ -98,6 +124,7 @@ function PatientReservation({ reservation, slot, schedule, dispatch }: {
         )}
         <ScheduleFeedback feedback={schedule.feedback?.action === "report-payment" && schedule.feedback.reservationId === reservation.id ? schedule.feedback : undefined} />
       </>)}
+      </details>
     </article>
   );
 }
