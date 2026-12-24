@@ -1,0 +1,251 @@
+"use client";
+
+import { CalendarPlus, ClipboardList } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import {
+  activeReservations, appointmentMinutes, dateKey, depositLabel, isPending, modalities, pendingLabel, slotStatus, timeLabel, veterinarianName, veterinarians,
+  type Clinic, type Modality, type Reservation, type Schedule, type ScheduleDispatch, type Slot,
+} from "../lib/demo-appointments";
+import { AppointmentCalendar, AppointmentDay } from "./appointment-calendar";
+import { AppointmentFacts, ReservationDeadline, ScheduleFeedback, ScheduleLegend, StatusTag } from "./appointment-ui";
+
+export type OperatorAppointmentView = "agenda" | "publish" | "pending";
+const viewTitles = { agenda: "Mis turnos", publish: "Publicar horarios", pending: "Solicitudes pendientes" };
+const slotLabel = { singular: "horario", plural: "horarios" };
+
+export function OperatorAppointments({ view, schedule, dispatch, clinicId, onClinicChange, onOpen }: {
+  view: OperatorAppointmentView;
+  schedule: Schedule;
+  dispatch: ScheduleDispatch;
+  clinicId: string;
+  onClinicChange: (clinicId: string) => void;
+  onOpen: (view: "publish" | "pending") => void;
+}) {
+  const clinic = schedule.clinics.find(item => item.id === clinicId);
+  if (!clinic) return null;
+  const slots = schedule.slots.filter(slot => slot.clinicId === clinic.id).sort((first, second) => first.startsAt - second.startsAt);
+  const rows = schedule.reservations.flatMap(reservation => {
+    const slot = slots.find(item => item.id === reservation.slotId);
+    return slot ? [{ reservation, slot }] : [];
+  });
+  const pending = rows.filter(({ reservation }) => isPending(reservation));
+  const feedback = schedule.feedback;
+  const feedbackInRequest = pending.some(({ reservation }) => reservation.id === feedback?.reservationId);
+
+  return (
+    <>
+      <div className="intro operator-schedule-intro">
+        <div><h1>{viewTitles[view]}</h1><p>{clinic.name}</p></div>
+        {view === "agenda" && <div className="schedule-actions">
+          <button type="button" className="primary short" onClick={() => onOpen("publish")}><CalendarPlus size={19} aria-hidden="true" /> Publicar horarios</button>
+          <button type="button" className="secondary pending-access" onClick={() => onOpen("pending")}>
+            <ClipboardList size={18} aria-hidden="true" /> Solicitudes pendientes <span>{pending.length}</span>
+          </button>
+        </div>}
+      </div>
+
+      <div className="schedule-panel clinic-picker schedule-fields">
+        <div>
+          <label htmlFor="appointment-clinic">Clínica de demostración</label>
+          <select id="appointment-clinic" value={clinic.id} onChange={event => onClinicChange(event.target.value)}>
+            {schedule.clinics.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </div>
+        <p className="schedule-meta">Seña mínima: <strong>{depositLabel(clinic.deposit)}</strong></p>
+      </div>
+
+      {view === "agenda" && <OperatorAgenda key={clinic.id} clinic={clinic} slots={slots} schedule={schedule} dispatch={dispatch} />}
+      {view === "publish" && <PublishHours key={clinic.id} clinic={clinic} schedule={schedule} dispatch={dispatch} />}
+      {view === "pending" && (
+        <>
+          {!feedbackInRequest && <ScheduleFeedback feedback={feedback} />}
+          {pending.length === 0 ? <p className="notice">No hay solicitudes pendientes para esta clínica.</p> : (
+            <div className="schedule-stack">
+              {pending.map(({ reservation, slot }) => (
+                <OperatorRequest key={reservation.id} reservation={reservation} slot={slot} dispatch={dispatch} feedback={feedback?.reservationId === reservation.id ? feedback : undefined} />
+              ))}
+            </div>
+          )}
+          {rows.length > pending.length && (
+            <details className="schedule-panel schedule-settings">
+              <summary>Historial de solicitudes</summary>
+              <div className="schedule-stack">
+                {rows.filter(({ reservation }) => !isPending(reservation)).map(({ reservation, slot }) => (
+                  <article key={reservation.id} className="schedule-record">
+                    <div className="schedule-record-heading">
+                      <h3>{reservation.patientName} · {reservation.petName}</h3>
+                      <StatusTag status={reservation.phase === "expired" ? "expired" : "confirmed"} />
+                    </div>
+                    <AppointmentFacts slot={slot} pet={reservation.petName} deposit={reservation.deposit} />
+                    <ReservationDeadline reservation={reservation} />
+                  </article>
+                ))}
+              </div>
+            </details>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function OperatorAgenda({ clinic, slots, schedule, dispatch }: {
+  clinic: Clinic;
+  slots: Slot[];
+  schedule: Schedule;
+  dispatch: ScheduleDispatch;
+}) {
+  const [selectedDate, setSelectedDate] = useState(() => new Date(schedule.now));
+  const active = activeReservations(schedule.reservations);
+  const visibleSlots = slots.filter(slot => slot.startsAt > schedule.now || active.has(slot.id));
+  const daySlots = visibleSlots.filter(slot => dateKey(slot.startsAt) === dateKey(selectedDate));
+
+  function saveSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    dispatch({ type: "configure", clinicId: clinic.id, now: Date.now(), settings: {
+      deposit: Number(form.get("deposit")), reviewMinutes: Number(form.get("reviewMinutes")), paymentMinutes: Number(form.get("paymentMinutes")),
+    } });
+  }
+
+  return (
+    <>
+      <details className="schedule-panel schedule-settings">
+        <summary>Configurar seña y plazos (demo)</summary>
+        <form onSubmit={saveSettings}>
+          <div className="schedule-fields">
+            <div><label htmlFor="clinic-deposit">Seña mínima (ARS)</label><input id="clinic-deposit" name="deposit" type="number" required min={0} step={1} defaultValue={clinic.deposit} /></div>
+            <div><label htmlFor="clinic-review">Plazo para atender (minutos)</label><input id="clinic-review" name="reviewMinutes" type="number" required min={1} step={1} defaultValue={clinic.reviewMinutes} /></div>
+            <div><label htmlFor="clinic-payment">Plazo para pagar (minutos)</label><input id="clinic-payment" name="paymentMinutes" type="number" required min={1} step={1} defaultValue={clinic.paymentMinutes} /></div>
+          </div>
+          <div className="schedule-actions"><button className="primary short" type="submit">Guardar configuración</button></div>
+          <ScheduleFeedback feedback={schedule.feedback?.action === "configure" ? schedule.feedback : undefined} />
+        </form>
+      </details>
+      <ScheduleLegend />
+      <div className="appointments-layout">
+        <AppointmentCalendar now={schedule.now} selectedDate={selectedDate} onSelectDate={setSelectedDate} dates={visibleSlots.map(slot => slot.startsAt)} entryLabel={slotLabel} />
+        <AppointmentDay selectedDate={selectedDate}>
+          {daySlots.length === 0 ? <p className="appointment-empty">No hay horarios para este día.</p> : (
+            <ul className="schedule-stack schedule-list">
+              {daySlots.map(slot => {
+                const reservation = active.get(slot.id);
+                const status = slotStatus(reservation);
+                return (
+                  <li key={slot.id} className={`booking-slot ${status}`}>
+                    <div>
+                      <strong>{timeLabel.format(slot.startsAt)} · {veterinarianName(slot)}</strong>
+                      <p>{modalities[slot.modality]}{reservation ? ` · ${reservation.petName}` : ""}</p>
+                      {reservation && isPending(reservation) && <p>{pendingLabel(reservation)}</p>}
+                    </div>
+                    <StatusTag status={status} />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </AppointmentDay>
+      </div>
+    </>
+  );
+}
+
+function PublishHours({ clinic, schedule, dispatch }: { clinic: Clinic; schedule: Schedule; dispatch: ScheduleDispatch }) {
+  const providers = veterinarians.filter(person => person.clinicId === clinic.id);
+
+  function publish(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    dispatch({
+      type: "publish", clinicId: clinic.id, veterinarianId: String(form.get("veterinarian")),
+      date: String(form.get("date")), time: String(form.get("time")), modality: form.get("modality") as Modality, now: Date.now(),
+    });
+  }
+
+  return (
+    <form className="schedule-panel" onSubmit={publish} aria-label="Publicar horarios">
+      <p className="schedule-meta">Cada horario dura {appointmentMinutes} minutos. El mismo veterinario no puede atender dos turnos superpuestos, aunque sean de distintas modalidades.</p>
+      <div className="schedule-fields">
+        <div>
+          <label htmlFor="publish-veterinarian">Veterinario</label>
+          <select id="publish-veterinarian" name="veterinarian" required defaultValue={providers.length === 1 ? providers[0].id : ""}>
+            <option value="" disabled>Elegí un veterinario</option>
+            {providers.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="publish-modality">Modalidad</label>
+          <select id="publish-modality" name="modality" required defaultValue="">
+            <option value="" disabled>Elegí la modalidad</option>
+            {Object.entries(modalities).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select>
+        </div>
+        <div><label htmlFor="publish-date">Fecha</label><input id="publish-date" name="date" type="date" required min={dateKey(schedule.now)} /></div>
+        <div><label htmlFor="publish-time">Hora</label><input id="publish-time" name="time" type="time" required /></div>
+      </div>
+      <div className="schedule-actions"><button type="submit" className="primary short">Publicar horario</button></div>
+      <ScheduleFeedback feedback={schedule.feedback?.action === "publish" ? schedule.feedback : undefined} />
+    </form>
+  );
+}
+
+function OperatorRequest({ reservation, slot, dispatch, feedback }: {
+  reservation: Reservation;
+  slot: Slot;
+  dispatch: ScheduleDispatch;
+  feedback: Schedule["feedback"];
+}) {
+  const linkId = `payment-${reservation.id}`;
+  const linkError = feedback?.action === "send-link" && feedback.error;
+  const context = { clinicId: slot.clinicId, reservationId: reservation.id };
+  function sendLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    dispatch({ ...context, type: "send-link", link: String(form.get("link")), now: Date.now() });
+  }
+
+  return (
+    <article className="schedule-panel operator-request">
+      <div className="schedule-record-heading"><h2>{reservation.patientName} · {reservation.petName}</h2><StatusTag status="reserved" /></div>
+      <p className="schedule-meta"><strong>{pendingLabel(reservation)}</strong></p>
+      <AppointmentFacts slot={slot} pet={reservation.petName} patientName={reservation.patientName} deposit={reservation.deposit} />
+      <ReservationDeadline reservation={reservation} />
+
+      {reservation.phase === "needs-link" && (
+        <form className="schedule-payment schedule-fields" onSubmit={sendLink}>
+          <div>
+            <label htmlFor={linkId}>Link de pago de demostración</label>
+            <input
+              id={linkId}
+              name="link"
+              type="url"
+              required
+              placeholder="https://example.com/pago-demo"
+              aria-invalid={linkError || undefined}
+              aria-describedby={linkError ? `${linkId}-error ${linkId}-help` : `${linkId}-help`}
+            />
+            {linkError && <ScheduleFeedback id={`${linkId}-error`} feedback={feedback} />}
+            <p id={`${linkId}-help`} className="field-help">Importe de la seña: {depositLabel(reservation.deposit)}. No se genera ningún cobro real.</p>
+          </div>
+          <div className="schedule-actions"><button type="submit" className="primary short">Enviar link de demo</button></div>
+        </form>
+      )}
+
+      {reservation.phase === "awaiting-payment" && (
+        <p className="schedule-meta">{reservation.demoPaymentReported ? "El paciente informó el pago de prueba." : "El paciente todavía no simuló el pago de la seña."}</p>
+      )}
+      <div className="schedule-actions">
+        {reservation.phase === "awaiting-payment" && (
+          <button type="button" className="primary short" disabled={!reservation.demoPaymentReported} onClick={() => dispatch({ ...context, type: "verify-payment", now: Date.now() })}>Verificar pago de demo</button>
+        )}
+        {reservation.phase === "awaiting-confirmation" && (
+          <button type="button" className="primary short" onClick={() => dispatch({ ...context, type: "confirm", now: Date.now() })}>Confirmar turno</button>
+        )}
+        {reservation.expiresAt !== null && (
+          <button type="button" className="secondary" onClick={() => dispatch({ ...context, type: "simulate-expiry", now: Date.now() })}>Simular vencimiento</button>
+        )}
+      </div>
+      {!linkError && <ScheduleFeedback feedback={feedback} />}
+    </article>
+  );
+}
