@@ -1,9 +1,9 @@
 import { Check } from "lucide-react";
 import { dateLabel, deadlineLabel, depositLabel, modalities, timeLabel, type Reservation, type Schedule, type Slot, type SlotStatus } from "../lib/demo-appointments";
 
-const statusLabels = { available: "Disponible", reserved: "Reservado", confirmed: "Confirmado", expired: "Vencido" };
+const statusLabels = { available: "Disponible", reserved: "Reservado", confirmed: "Confirmado", expired: "Vencido", cancelled: "Cancelado" };
 
-export function StatusTag({ status, patient = false }: { status: SlotStatus | "expired"; patient?: boolean }) {
+export function StatusTag({ status, patient = false }: { status: SlotStatus | "expired" | "cancelled"; patient?: boolean }) {
   return (
     <span className={`schedule-badge ${status}`}>
       {patient && status === "confirmed" && <Check size={14} aria-hidden="true" />}

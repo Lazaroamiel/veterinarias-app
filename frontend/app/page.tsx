@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useReducer, useState, type FormEvent } from "react";
+import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, CirclePlus, ClipboardList, Home, LogOut, PawPrint, ShieldCheck, Stethoscope, Users, UserRound, Video, Wallet, type LucideIcon } from "lucide-react";
 import { demoMode, type Role } from "../lib/session";
 import { usePortalAuth } from "../lib/use-portal-auth";
-import { createDemoSchedule, scheduleReducer } from "../lib/demo-appointments";
-import { demoOperators, type DemoOperatorId } from "../lib/demo-clinics";
+import { createDemoSchedule, demoPatient, hasActiveAppointment, scheduleReducer } from "../lib/demo-appointments";
 import { ClinicsSection } from "./clinics-section";
 import { OperatorAppointments } from "./operator-appointments";
 import { OperatorClinicSetup } from "./operator-clinic-setup";
 import { PatientAppointments, RequestAppointment } from "./patient-appointments";
 import { PetsSection, type Pet } from "./pets-section";
+import { UsersSection } from "./users-section";
 
 type Section = { id: string; label: string; icon: LucideIcon; description: string };
 const addPetStep = "pets/new";
@@ -46,6 +46,7 @@ export default function Page() {
   const { profile, ready, verifying, busy, mode, error, notice } = access;
   const [steps, setSteps] = useState(["home"]);
   const [pets,setPets] = useState<Pet[]>([]);
+  const nextPetId = useRef(1);
   const [schedule, dispatchSchedule] = useReducer(scheduleReducer, demoMode, createDemoSchedule);
   const [operatorClinic, setOperatorClinic] = useState("vetra");
   const [email,setEmail] = useState("");
@@ -55,6 +56,8 @@ export default function Page() {
   const currentStep = steps[steps.length - 1];
   const petFormOpen = currentStep === addPetStep;
   const section = currentStep.split("/")[0];
+  const clinics = schedule.clinics.filter(clinic => !clinic.archived);
+  const operators = schedule.operators.filter(account => !account.archived);
 
   useEffect(() => {
     if (!demoMode) return;
@@ -82,8 +85,9 @@ export default function Page() {
     setOperatorClinic(clinicId);
   }
 
-  function demo(role: Role, operatorId?: DemoOperatorId) {
-    access.chooseDemo(role, operatorId);
+  function demo(role: Role) {
+    const assigned = operators.filter(account => clinics.some(clinic => clinic.operatorId === account.id));
+    access.chooseDemo(role, assigned.find(account => account.id === "demo") ?? assigned[0] ?? operators.find(account => account.id === "demo") ?? null);
     setSteps(["home"]);
     dispatchSchedule({ type: "clear-feedback" });
   }
@@ -106,10 +110,9 @@ export default function Page() {
     <section className="welcome"><Brand/><div className="welcome-content"><span className="welcome-icon"><Stethoscope size={46} strokeWidth={1.5}/></span><h1>Una atención más cercana.</h1><p>Un espacio para conectar mascotas, familias y profesionales veterinarios.</p><div className="welcome-foot"><ShieldCheck size={17}/> El cuidado empieza con una buena organización.</div></div></section>
     <section className="login-panel"><div className="login-content"><div className="eyebrow">PORTAL DE ATENCIÓN</div><h2>{demoMode?"Bienvenido":title}</h2><p className="muted">{mode==="signup"?"Registrate como propietario de una mascota.":"Ingresá a tu espacio."}</p>
     {demoMode ? <><div className="demo-note"><ShieldCheck size={18}/><span>Demostración pública con datos ficticios. Elegí un perfil para explorar los módulos.</span></div>
-      <button className="role-option" onClick={()=>demo("client")}><span className="role-icon"><UserRound size={24}/></span><span><strong>Soy {roleNames.client.toLocaleLowerCase("es-AR")}</strong><small>Mis mascotas y turnos</small></span><ArrowRight size={19}/></button>
-      <button className="role-option" onClick={()=>demo("admin")}><span className="role-icon"><Stethoscope size={24}/></span><span><strong>Soy {roleNames.admin.toLocaleLowerCase("es-AR")}</strong><small>Gestionar la veterinaria</small></span><ArrowRight size={19}/></button>
-      <button className="role-option" onClick={()=>demo("admin", "demo-operator-test")}><span className="role-icon"><UserRound size={24}/></span><span><strong>Ingresar como operador de prueba</strong><small>Ver las veterinarias que te asignaron</small></span><ArrowRight size={19}/></button>
-      <button className="role-option" onClick={()=>demo("superadmin")}><span className="role-icon"><ShieldCheck size={24}/></span><span><strong>Soy {roleNames.superadmin.toLocaleLowerCase("es-AR")}</strong><small>Administrar la plataforma</small></span><ArrowRight size={19}/></button>
+      <button className="role-option" aria-labelledby="demo-patient" aria-describedby="demo-patient-description" onClick={()=>demo("client")}><span className="role-icon"><UserRound size={24}/></span><span><strong id="demo-patient">Soy paciente</strong><small id="demo-patient-description">Mis mascotas y turnos</small></span><ArrowRight size={19}/></button>
+      <button className="role-option" aria-labelledby="demo-operator" aria-describedby="demo-operator-description" onClick={()=>demo("admin")}><span className="role-icon"><Stethoscope size={24}/></span><span><strong id="demo-operator">Soy operador</strong><small id="demo-operator-description">Gestionar la veterinaria</small></span><ArrowRight size={19}/></button>
+      <button className="role-option" aria-labelledby="demo-administrator" aria-describedby="demo-administrator-description" onClick={()=>demo("superadmin")}><span className="role-icon"><ShieldCheck size={24}/></span><span><strong id="demo-administrator">Soy administrador</strong><small id="demo-administrator-description">Administrar la plataforma</small></span><ArrowRight size={19}/></button>
     </> : !access.configured || access.sessionPending ? <div className="auth-actions"><div className="demo-note"><ShieldCheck size={18}/><span>{access.sessionPending?"La sesión aún no fue verificada.":"El servicio de acceso no está disponible."}</span></div><button className="primary" onClick={access.retry}>Reintentar <ArrowRight size={19}/></button>{access.sessionPending&&<button className="secondary" onClick={logout}>Cerrar sesión</button>}</div>
     : <><form onSubmit={submit}>
       {mode!=="reset"&&<><label htmlFor="email">Correo electrónico</label><input id="email" required type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email"/></>}
@@ -122,8 +125,8 @@ export default function Page() {
   const menu=sections[profile.role]; const current=menu.find(s=>s.id===section)??menu[0];const Icon=current.icon;
   const isOperator=profile.role==="admin";
   const isPlatformAdmin=profile.role==="superadmin";
-  const operatorAccount = isOperator && demoMode ? demoOperators.find(account => account.id === profile.id) : undefined;
-  const operatorClinics = operatorAccount ? schedule.clinics.filter(clinic => clinic.operatorId === operatorAccount.id) : [];
+  const operatorAccount = isOperator && demoMode ? operators.find(account => account.id === profile.id) : undefined;
+  const operatorClinics = operatorAccount ? clinics.filter(clinic => clinic.operatorId === operatorAccount.id) : [];
   const currentClinic = operatorClinics.find(clinic => clinic.id === operatorClinic) ?? operatorClinics[0];
   const roleLabel=roleNames[profile.role];
   const sessionActionLabel=demoMode?"Cambiar perfil":"Cerrar sesión";
@@ -156,9 +159,11 @@ export default function Page() {
       <main className="dashboard">{error&&<p className="error" role="alert">{error}</p>}{demoMode&&<div className="preview">Modo demostración · Cambiá de perfil en esta pestaña para seguir la prueba. Al recargar se reinicia.</div>}
       {current.id==="home"?<><div className="intro"><div><div className="eyebrow">{isPlatformAdmin?"PLATAFORMA":isOperator?"PANEL DEL OPERADOR":"MI ESPACIO"}</div><h1>{homeTitle}</h1><p>{operatorAccount ? (operatorClinics.map(clinic => clinic.name).join(" · ") || "Todavía no tenés veterinarias asignadas.") : current.description}</p></div><button className="primary short" onClick={()=>openSection(primarySection)}><CirclePlus size={18}/>{primaryLabel}</button></div>
         <div className="action-grid">{menu.slice(1).map(item=>{const ItemIcon=item.icon;return <button className="action-card" key={item.id} onClick={()=>openSection(item.id)}><span className="action-icon"><ItemIcon size={24}/></span><h2>{item.label}</h2><p>{item.description}</p><span className="card-link">Abrir módulo <ArrowRight size={17}/></span></button>})}</div>
-        <section className="empty"><span className="empty-icon"><ClipboardList size={31}/></span><h2>{isPlatformAdmin?"Actividad de plataforma":isOperator?"Actividad de hoy":"Tus próximos turnos"}</h2><p>{isPlatformAdmin?(demoMode?`Veterinarias cargadas: ${schedule.clinics.length}`:"Consultá el estado de Veterinarias."):"Consultá el almanaque en Mis turnos."}</p></section>
+        <section className="empty"><span className="empty-icon"><ClipboardList size={31}/></span><h2>{isPlatformAdmin?"Actividad de plataforma":isOperator?"Actividad de hoy":"Tus próximos turnos"}</h2><p>{isPlatformAdmin?(demoMode?`Veterinarias cargadas: ${clinics.length}`:"Consultá el estado de Veterinarias."):"Consultá el almanaque en Mis turnos."}</p></section>
       </> : isPlatformAdmin && current.id === "clinics" ? (
-        <ClinicsSection enabled={demoMode} clinics={schedule.clinics} step={currentStep} feedback={schedule.feedback} dispatch={dispatchSchedule} onNavigate={openSection} onBack={goBack} />
+        <ClinicsSection enabled={demoMode} clinics={clinics} operators={operators} step={currentStep} feedback={schedule.feedback} dispatch={dispatchSchedule} onNavigate={openSection} onBack={goBack} />
+      ) : isPlatformAdmin && current.id === "users" ? (
+        <UsersSection enabled={demoMode} creating={currentStep === "users/new"} operators={operators} clinics={clinics} feedback={schedule.feedback} dispatch={dispatchSchedule} onCreate={() => openSection("users/new")} onBack={goBack} />
       ) : isOperator && (current.id === "my-clinic" || current.id === "team") ? (
         demoMode ? <OperatorClinicSetup view={current.id} clinic={currentClinic} operatorId={profile.id} schedule={{ ...schedule, clinics: operatorClinics }} dispatch={dispatchSchedule} onClinicChange={changeOperatorClinic} />
         : <><div className="intro"><h1>{current.label}</h1></div><p className="notice">La configuración de la veterinaria todavía no está conectada. Podés probarla en la demo.</p></>
@@ -170,7 +175,16 @@ export default function Page() {
           formOpen={petFormOpen}
           onOpenForm={() => openSection(addPetStep)}
           onCloseForm={goBack}
-          onSave={pet => setPets(items => [...items, { ...pet, id: items.length + 1 }])}
+          onSave={pet => {
+            const id = nextPetId.current++;
+            setPets(items => [...items, { ...pet, id }]);
+          }}
+          onDelete={pet => {
+            if (hasActiveAppointment(schedule, reservation => reservation.patientId === demoPatient.id && reservation.petId === pet.id, Date.now())) {
+              return "Pedile a la veterinaria que cancele los turnos activos de esta mascota o esperá a que se completen.";
+            }
+            setPets(items => items.filter(item => item.id !== pet.id));
+          }}
         />
       ) : showAppointments ? (
         !demoMode ? <>
@@ -182,6 +196,7 @@ export default function Page() {
             schedule={{ ...schedule, clinics: operatorClinics }}
             dispatch={dispatchSchedule}
             clinicId={currentClinic.id}
+            operatorId={profile.id}
             onClinicChange={changeOperatorClinic}
             onOpen={view => openSection(`agenda/${view}`)}
           />

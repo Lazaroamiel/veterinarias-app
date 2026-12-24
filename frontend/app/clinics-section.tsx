@@ -2,17 +2,19 @@
 
 import { ArrowRight, Plus, Stethoscope } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { demoOperators, validateClinic, type ClinicDetails } from "../lib/demo-clinics";
+import { validateClinic, type ClinicDetails, type DemoOperator } from "../lib/demo-clinics";
 import type { Clinic, Schedule, ScheduleDispatch } from "../lib/demo-appointments";
 import { ScheduleFeedback } from "./appointment-ui";
+import { RecordAction } from "./record-action";
 
-function operatorName(clinic: Clinic) {
-  return demoOperators.find(account => account.id === clinic.operatorId)?.name ?? "Sin operador asignado";
+function operatorName(clinic: Clinic, operators: DemoOperator[]) {
+  return operators.find(account => account.id === clinic.operatorId)?.name ?? "Sin operador asignado";
 }
 
-export function ClinicsSection({ enabled, clinics, step, feedback, dispatch, onNavigate, onBack }: {
+export function ClinicsSection({ enabled, clinics, operators, step, feedback, dispatch, onNavigate, onBack }: {
   enabled: boolean;
   clinics: Clinic[];
+  operators: DemoOperator[];
   step: string;
   feedback: Schedule["feedback"];
   dispatch: ScheduleDispatch;
@@ -26,7 +28,7 @@ export function ClinicsSection({ enabled, clinics, step, feedback, dispatch, onN
   }} />;
 
   const clinic = clinics.find(item => step === `clinics/${item.id}`);
-  if (clinic) return <ClinicProfile key={clinic.id} clinic={clinic} dispatch={dispatch} feedback={feedback} />;
+  if (clinic) return <ClinicProfile key={clinic.id} clinic={clinic} operators={operators} dispatch={dispatch} feedback={feedback} />;
 
   return (
     <>
@@ -34,7 +36,7 @@ export function ClinicsSection({ enabled, clinics, step, feedback, dispatch, onN
         <div><h1>Veterinarias</h1><p>Consultá las clínicas registradas y sus operadores.</p></div>
         <button type="button" className="primary short" onClick={() => onNavigate("clinics/new")}><Plus size={19} aria-hidden="true" /> Agregar veterinaria</button>
       </div>
-      <ScheduleFeedback feedback={feedback?.action === "create-clinic" ? feedback : undefined} />
+      <ScheduleFeedback feedback={feedback?.action === "create-clinic" || feedback?.action === "delete-clinic" ? feedback : undefined} />
       {clinics.length === 0 ? (
         <section className="empty module">
           <span className="empty-icon"><Stethoscope size={28} aria-hidden="true" /></span>
@@ -47,7 +49,7 @@ export function ClinicsSection({ enabled, clinics, step, feedback, dispatch, onN
             <li className="schedule-panel clinic-entry" key={item.id}>
               <div><h2>{item.name}</h2><p className="schedule-meta">{item.address}</p></div>
               <ClinicContacts clinic={item} />
-              <p className="schedule-meta">{operatorName(item)}</p>
+              <p className="schedule-meta">{operatorName(item, operators)}</p>
               <button type="button" className="secondary clinic-open" aria-label={`Abrir ficha de ${item.name}`} onClick={() => onNavigate(`clinics/${item.id}`)}>
                 Abrir ficha <ArrowRight size={16} aria-hidden="true" />
               </button>
@@ -106,7 +108,7 @@ function ClinicForm({ onSave, onBack }: { onSave: (details: ClinicDetails) => vo
             </div>
           ))}
         </div>
-        <div className="schedule-actions">
+        <div className="record-buttons clinic-form-actions">
           <button type="submit" className="primary short">Guardar</button>
           <button type="button" className="secondary" onClick={onBack}>Cancelar</button>
         </div>
@@ -115,7 +117,7 @@ function ClinicForm({ onSave, onBack }: { onSave: (details: ClinicDetails) => vo
   );
 }
 
-function ClinicProfile({ clinic, dispatch, feedback }: { clinic: Clinic; dispatch: ScheduleDispatch; feedback: Schedule["feedback"] }) {
+function ClinicProfile({ clinic, operators, dispatch, feedback }: { clinic: Clinic; operators: DemoOperator[]; dispatch: ScheduleDispatch; feedback: Schedule["feedback"] }) {
   const [editing, setEditing] = useState(false);
   const [operatorId, setOperatorId] = useState(clinic.operatorId ?? "");
   return (
@@ -125,19 +127,19 @@ function ClinicProfile({ clinic, dispatch, feedback }: { clinic: Clinic; dispatc
         <h2>Contacto</h2>
         <ClinicContacts clinic={clinic} />
         <h2>Operador asignado</h2>
-        <p className="schedule-meta">{operatorName(clinic)}</p>
+        <p className="schedule-meta">{operatorName(clinic, operators)}</p>
         {editing ? (
           <form onSubmit={event => {
             event.preventDefault();
-            dispatch({ type: "assign-operator", clinicId: clinic.id, operatorId, now: Date.now() });
+            dispatch({ type: "assign-operator", clinicId: clinic.id, operatorId: operatorId || null, now: Date.now() });
             setEditing(false);
           }}>
             <div className="schedule-fields">
               <div>
                 <label htmlFor="assign-clinic-operator">Cuenta de operador</label>
-                <select id="assign-clinic-operator" required value={operatorId} onChange={event => setOperatorId(event.target.value)}>
-                  <option value="" disabled>Elegí un operador</option>
-                  {demoOperators.map(account => <option key={account.id} value={account.id}>{account.name} · {account.email}</option>)}
+                <select id="assign-clinic-operator" value={operatorId} onChange={event => setOperatorId(event.target.value)}>
+                  <option value="">Sin operador asignado</option>
+                  {operators.map(account => <option key={account.id} value={account.id}>{account.name} · {account.email}</option>)}
                 </select>
               </div>
             </div>
@@ -147,7 +149,10 @@ function ClinicProfile({ clinic, dispatch, feedback }: { clinic: Clinic; dispatc
             </div>
           </form>
         ) : <div className="schedule-actions"><button type="button" className="primary short" onClick={() => { setOperatorId(clinic.operatorId ?? ""); setEditing(true); }}>Asignar operador</button></div>}
-        <ScheduleFeedback feedback={feedback?.action === "assign-operator" ? feedback : undefined} />
+        <div className="schedule-actions record-actions">
+          <RecordAction name={clinic.name} onConfirm={() => dispatch({ type: "delete-clinic", clinicId: clinic.id, now: Date.now() })} />
+        </div>
+        <ScheduleFeedback feedback={feedback?.action === "assign-operator" || feedback?.action === "delete-clinic" ? feedback : undefined} />
       </section>
     </>
   );

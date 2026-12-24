@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { depositLabel, modalities, type Attendance, type Clinic, type Schedule, type ScheduleDispatch, type Veterinarian } from "../lib/demo-appointments";
 import { ScheduleFeedback } from "./appointment-ui";
+import { RecordAction } from "./record-action";
 
 export function OperatorClinicPicker({ clinics, clinic, onChange }: { clinics: Clinic[]; clinic: Clinic; onChange: (id: string) => void }) {
   return (
@@ -36,7 +37,7 @@ export function OperatorClinicSetup({ view, clinic, operatorId, schedule, dispat
         <OperatorClinicPicker clinics={schedule.clinics} clinic={clinic} onChange={onClinicChange} />
         {view === "my-clinic"
           ? <ClinicSettings key={clinic.id} clinic={clinic} operatorId={operatorId} dispatch={dispatch} feedback={schedule.feedback} />
-          : <ClinicTeam key={clinic.id} clinic={clinic} operatorId={operatorId} dispatch={dispatch} feedback={schedule.feedback} team={schedule.veterinarians.filter(person => person.clinicId === clinic.id)} />}
+          : <ClinicTeam key={clinic.id} clinic={clinic} operatorId={operatorId} dispatch={dispatch} feedback={schedule.feedback} team={schedule.veterinarians.filter(person => !person.archived && person.clinicId === clinic.id)} />}
       </>}
     </>
   );
@@ -103,7 +104,7 @@ function ClinicTeam({ clinic, operatorId, dispatch, feedback, team }: {
   return (
     <>
       <div className="schedule-actions"><button type="button" className="primary short" onClick={() => openEditor("new")}><Plus size={18} aria-hidden="true" /> Agregar veterinario</button></div>
-      <ScheduleFeedback feedback={feedback?.action === "save-veterinarian" ? feedback : undefined} />
+      <ScheduleFeedback feedback={feedback?.action === "save-veterinarian" || feedback?.action === "delete-veterinarian" ? feedback : undefined} />
       {editor !== null && (
         <form key={editor} aria-label={selected ? "Editar veterinario" : "Agregar veterinario"} className="schedule-panel schedule-settings" onSubmit={save}>
           <h2>{selected ? "Editar veterinario" : "Agregar veterinario"}</h2>
@@ -134,7 +135,13 @@ function ClinicTeam({ clinic, operatorId, dispatch, feedback, team }: {
             <li className="schedule-panel clinic-entry team-entry" key={person.id}>
               <h2>{person.name}</h2>
               <p className="schedule-meta">{attendanceLabels[person.attendance]}</p>
-              <button type="button" className="secondary clinic-open" aria-label={`Editar a ${person.name}`} onClick={() => openEditor(person.id)}>Editar</button>
+              <div className="record-actions clinic-open">
+                <button type="button" className="secondary" aria-label={`Editar a ${person.name}`} onClick={() => openEditor(person.id)}>Editar</button>
+                <RecordAction name={person.name} onConfirm={() => {
+                  if (editor === person.id) setEditor(null);
+                  dispatch({ type: "delete-veterinarian", clinicId: clinic.id, operatorId, veterinarianId: person.id, now: Date.now() });
+                }} />
+              </div>
             </li>
           ))}
         </ul>

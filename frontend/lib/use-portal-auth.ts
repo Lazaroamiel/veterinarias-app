@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { demoMode, getAuthClient, getProfile, isRole, type Profile, type Role } from "./session";
-import { demoOperators, type DemoOperatorId } from "./demo-clinics";
+import { demoOperators, type DemoOperator, type DemoOperatorId } from "./demo-clinics";
 
 export type FormMode = "login" | "signup" | "forgot" | "reset";
 
@@ -92,10 +92,12 @@ export function usePortalAuth() {
     return () => { active = false; };
   }, [token, mode, attempt]);
 
-  function chooseDemo(role: Role, operatorId?: DemoOperatorId) {
+  function chooseDemo(role: Role, operator?: DemoOperator | DemoOperatorId | null) {
     if (!demoMode) return;
     sessionStorage.setItem("vet-demo-role", role);
-    const selected = demoProfile(role, operatorId ?? null);
+    const selected = role === "admin" && typeof operator === "object"
+      ? { id: operator?.id ?? "unassigned", role, email: operator?.email ?? "demo@ejemplo.invalid" }
+      : demoProfile(role, typeof operator === "string" ? operator : null);
     if (role === "admin") sessionStorage.setItem("vet-demo-operator", selected.id);
     else sessionStorage.removeItem("vet-demo-operator");
     setProfile(selected);

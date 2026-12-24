@@ -3,22 +3,24 @@
 import { CalendarPlus, ClipboardList } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import {
-  acceptsModality, activeReservations, appointmentMinutes, dateKey, depositLabel, isPending, modalities, pendingLabel, slotStatus, slotSupportsModality, timeLabel, veterinarianName,
+  acceptsModality, activeReservations, appointmentMinutes, dateKey, dateLabel, depositLabel, isActiveAppointment, isPending, modalities, pendingLabel, reservationStatus, slotStatus, slotSupportsModality, timeLabel, veterinarianName,
   type Clinic, type Modality, type Reservation, type Schedule, type ScheduleDispatch, type Slot,
 } from "../lib/demo-appointments";
 import { AppointmentCalendar, AppointmentDay } from "./appointment-calendar";
 import { AppointmentFacts, ReservationDeadline, ScheduleFeedback, ScheduleLegend, StatusTag } from "./appointment-ui";
 import { OperatorClinicPicker } from "./operator-clinic-setup";
+import { RecordAction } from "./record-action";
 
 export type OperatorAppointmentView = "agenda" | "publish" | "pending";
 const viewTitles = { agenda: "Mis turnos", publish: "Publicar horarios", pending: "Solicitudes pendientes" };
 const slotLabel = { singular: "horario", plural: "horarios" };
 
-export function OperatorAppointments({ view, schedule, dispatch, clinicId, onClinicChange, onOpen }: {
+export function OperatorAppointments({ view, schedule, dispatch, clinicId, operatorId, onClinicChange, onOpen }: {
   view: OperatorAppointmentView;
   schedule: Schedule;
   dispatch: ScheduleDispatch;
   clinicId: string;
+  operatorId: string;
   onClinicChange: (clinicId: string) => void;
   onOpen: (view: "publish" | "pending") => void;
 }) {
@@ -47,7 +49,7 @@ export function OperatorAppointments({ view, schedule, dispatch, clinicId, onCli
 
       <OperatorClinicPicker clinics={schedule.clinics} clinic={clinic} onChange={onClinicChange} />
 
-      {view === "agenda" && <OperatorAgenda key={clinic.id} clinic={clinic} slots={slots} schedule={schedule} dispatch={dispatch} />}
+      {view === "agenda" && <OperatorAgenda key={clinic.id} clinic={clinic} operatorId={operatorId} slots={slots} schedule={schedule} dispatch={dispatch} />}
       {view === "publish" && <PublishHours key={clinic.id} clinic={clinic} schedule={schedule} dispatch={dispatch} />}
       {view === "pending" && (
         <>
@@ -55,7 +57,7 @@ export function OperatorAppointments({ view, schedule, dispatch, clinicId, onCli
           {pending.length === 0 ? <p className="notice">No hay solicitudes pendientes para esta clínica.</p> : (
             <div className="schedule-stack">
               {pending.map(({ reservation, slot }) => (
-                <OperatorRequest key={reservation.id} reservation={reservation} slot={slot} veterinarian={veterinarianName(slot, schedule.veterinarians)} dispatch={dispatch} feedback={feedback?.reservationId === reservation.id ? feedback : undefined} />
+                <OperatorRequest key={reservation.id} reservation={reservation} slot={slot} veterinarian={veterinarianName(slot, schedule.veterinarians)} operatorId={operatorId} dispatch={dispatch} feedback={feedback?.reservationId === reservation.id ? feedback : undefined} />
               ))}
             </div>
           )}
@@ -67,7 +69,7 @@ export function OperatorAppointments({ view, schedule, dispatch, clinicId, onCli
                   <article key={reservation.id} className="schedule-record">
                     <div className="schedule-record-heading">
                       <h3>{reservation.patientName} · {reservation.petName}</h3>
-                      <StatusTag status={reservation.phase === "expired" ? "expired" : "confirmed"} />
+                      <StatusTag status={reservationStatus(reservation)} />
                     </div>
                     <AppointmentFacts slot={slot} veterinarian={veterinarianName(slot, schedule.veterinarians)} pet={reservation.petName} deposit={reservation.deposit} />
                     <ReservationDeadline reservation={reservation} />
@@ -82,8 +84,9 @@ export function OperatorAppointments({ view, schedule, dispatch, clinicId, onCli
   );
 }
 
-function OperatorAgenda({ clinic, slots, schedule, dispatch }: {
+function OperatorAgenda({ clinic, operatorId, slots, schedule, dispatch }: {
   clinic: Clinic;
+  operatorId: string;
   slots: Slot[];
   schedule: Schedule;
   dispatch: ScheduleDispatch;
@@ -114,6 +117,7 @@ function OperatorAgenda({ clinic, slots, schedule, dispatch }: {
           <ScheduleFeedback feedback={schedule.feedback?.action === "configure" ? schedule.feedback : undefined} />
         </form>
       </details>
+      <ScheduleFeedback feedback={schedule.feedback?.action === "delete-slot" || schedule.feedback?.action === "cancel-reservation" ? schedule.feedback : undefined} />
       <ScheduleLegend />
       <div className="appointments-layout">
         <AppointmentCalendar now={schedule.now} selectedDate={selectedDate} onSelectDate={setSelectedDate} dates={visibleSlots.map(slot => slot.startsAt)} entryLabel={slotLabel} />
@@ -131,6 +135,12 @@ function OperatorAgenda({ clinic, slots, schedule, dispatch }: {
                       {reservation && isPending(reservation) && <p>{pendingLabel(reservation)}</p>}
                     </div>
                     <StatusTag status={status} />
+                    {(!reservation || isActiveAppointment(reservation, slot, schedule.now)) && <div className="record-actions">
+                      {!reservation && <RecordAction name={`Horario de ${veterinarianName(slot, schedule.veterinarians)} del ${dateLabel.format(slot.startsAt)} a las ${timeLabel.format(slot.startsAt)}`}
+                        onConfirm={() => dispatch({ type: "delete-slot", clinicId: clinic.id, operatorId, slotId: slot.id, now: Date.now() })} />}
+                      {reservation &&
+                        <CancelReservation reservation={reservation} slot={slot} operatorId={operatorId} dispatch={dispatch} />}
+                    </div>}
                   </li>
                 );
               })}
@@ -143,7 +153,7 @@ function OperatorAgenda({ clinic, slots, schedule, dispatch }: {
 }
 
 function PublishHours({ clinic, schedule, dispatch }: { clinic: Clinic; schedule: Schedule; dispatch: ScheduleDispatch }) {
-  const providers = schedule.veterinarians.filter(person => person.clinicId === clinic.id);
+  const providers = schedule.veterinarians.filter(person => !person.archived && person.clinicId === clinic.id);
   const [veterinarianId, setVeterinarianId] = useState("");
   const [modality, setModality] = useState("");
   const provider = providers.length === 1 ? providers[0] : providers.find(person => person.id === veterinarianId);
@@ -186,10 +196,21 @@ function PublishHours({ clinic, schedule, dispatch }: { clinic: Clinic; schedule
   );
 }
 
-function OperatorRequest({ reservation, slot, veterinarian, dispatch, feedback }: {
+function CancelReservation({ reservation, slot, operatorId, dispatch }: {
+  reservation: Reservation;
+  slot: Slot;
+  operatorId: string;
+  dispatch: ScheduleDispatch;
+}) {
+  return <RecordAction action="Cancelar turno" name={`${reservation.petName} · ${dateLabel.format(slot.startsAt)} · ${timeLabel.format(slot.startsAt)}`}
+    onConfirm={() => dispatch({ type: "cancel-reservation", clinicId: slot.clinicId, operatorId, reservationId: reservation.id, now: Date.now() })} />;
+}
+
+function OperatorRequest({ reservation, slot, veterinarian, operatorId, dispatch, feedback }: {
   reservation: Reservation;
   slot: Slot;
   veterinarian: string;
+  operatorId: string;
   dispatch: ScheduleDispatch;
   feedback: Schedule["feedback"];
 }) {
@@ -243,6 +264,7 @@ function OperatorRequest({ reservation, slot, veterinarian, dispatch, feedback }
           <button type="button" className="secondary" onClick={() => dispatch({ ...context, type: "simulate-expiry", now: Date.now() })}>Simular vencimiento</button>
         )}
       </div>
+      <div className="schedule-actions"><CancelReservation reservation={reservation} slot={slot} operatorId={operatorId} dispatch={dispatch} /></div>
       {!linkError && <ScheduleFeedback feedback={feedback} />}
     </article>
   );

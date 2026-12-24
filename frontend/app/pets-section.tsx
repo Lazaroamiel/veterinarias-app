@@ -2,6 +2,7 @@
 
 import { PawPrint, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { RecordAction } from "./record-action";
 
 export type Pet = {
   id: number;
@@ -29,7 +30,7 @@ function PetPhoto({ photo, alt }: { photo: File; alt: string }) {
   return <img className="pet-photo" src={url} alt={alt} onError={() => setFailedUrl(url)} />;
 }
 
-export function PetsSection({ description, enabled, pets, formOpen, onOpenForm, onCloseForm, onSave }: {
+export function PetsSection({ description, enabled, pets, formOpen, onOpenForm, onCloseForm, onSave, onDelete }: {
   description: string;
   enabled: boolean;
   pets: Pet[];
@@ -37,9 +38,11 @@ export function PetsSection({ description, enabled, pets, formOpen, onOpenForm, 
   onOpenForm: () => void;
   onCloseForm: () => void;
   onSave: (pet: Omit<Pet, "id">) => void;
+  onDelete: (pet: Pet) => string | void;
 }) {
   const [photo, setPhoto] = useState<File | null>(null);
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
   const addButton = useRef<HTMLButtonElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const wasFormOpen = useRef(false);
@@ -53,6 +56,7 @@ export function PetsSection({ description, enabled, pets, formOpen, onOpenForm, 
 
   function openForm() {
     setMessage("");
+    setError("");
     if (formOpen) {
       nameInput.current?.focus();
       return;
@@ -98,6 +102,7 @@ export function PetsSection({ description, enabled, pets, formOpen, onOpenForm, 
 
       {!enabled && <p className="notice">La carga de mascotas todavía no está conectada. Podés probarla en la demo.</p>}
       {message && <p className="notice" role="status">{message}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
 
       {formOpen && (
         <form id={formId} className="pet-form" aria-labelledby={`${formId}-title`} onSubmit={savePet}>
@@ -159,6 +164,14 @@ export function PetsSection({ description, enabled, pets, formOpen, onOpenForm, 
                 <p>{pet.species} · {pet.breed}</p>
                 <p>{pet.age} {pet.ageUnit === "months" ? (pet.age === 1 ? "mes" : "meses") : (pet.age === 1 ? "año" : "años")}</p>
                 <p>Enfermedades preexistentes: {pet.preexistingConditions ? "Sí" : "No"}</p>
+              </div>
+              <div className="record-actions">
+                <RecordAction name={pet.name} onConfirm={() => {
+                  const failure = onDelete(pet);
+                  setError(failure ?? "");
+                  setMessage(failure ? "" : `${pet.name} se eliminó de Mis mascotas.`);
+                  if (!failure) addButton.current?.focus();
+                }} />
               </div>
             </li>
           ))}

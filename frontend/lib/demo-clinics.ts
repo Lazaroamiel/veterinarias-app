@@ -4,7 +4,12 @@ export const demoOperators = [
 ] as const;
 
 export type DemoOperatorId = (typeof demoOperators)[number]["id"];
+export type DemoOperator = { id: string; name: string; email: string; archived?: true };
 export type ClinicDetails = { name: string; address: string; phone: string; email: string };
+
+export function validEmail(email: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
 
 export function validateClinic(clinic: ClinicDetails) {
   const errors: Partial<Record<keyof ClinicDetails, string>> = {};
@@ -14,6 +19,6 @@ export function validateClinic(clinic: ClinicDetails) {
   if (clinic.phone && (!/^[\d\s()+.-]+$/.test(clinic.phone) || !/\d/.test(clinic.phone))) {
     errors.phone = "Ingresá un teléfono válido.";
   }
-  if (clinic.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clinic.email)) errors.email = "Ingresá un correo electrónico válido.";
+  if (clinic.email && !validEmail(clinic.email)) errors.email = "Ingresá un correo electrónico válido.";
   return errors;
 }

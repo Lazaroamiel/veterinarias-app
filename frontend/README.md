@@ -29,10 +29,17 @@ Usá **Cambiar perfil** en la misma pestaña. Los perfiles comparten las mascota
 
 1. Entrá como **Administrador** y abrí **Veterinarias → Agregar veterinaria**.
 2. Guardá **Clínica Los Álamos** con una dirección y un teléfono o correo ficticio. La fila indica **Sin operador asignado**.
-3. Abrí la ficha y elegí **Asignar operador → Operador de prueba → Guardar asignación**.
-4. Usá **Cambiar perfil** sin recargar. Elegí **Ingresar como operador de prueba** y abrí **Mis turnos** para ver la veterinaria asignada.
+3. En **Usuarios → Crear operador**, ingresá un nombre y un correo ficticio. Podés dejar la veterinaria sin elegir. El correo se compara sin distinguir mayúsculas.
+4. Volvé a la ficha de la veterinaria y elegí **Asignar operador**, seleccioná el operador recién creado y guardá. La asignación aparece en Veterinarias y Usuarios.
+5. Para verla desde el panel público en la misma pestaña, asigná la clínica al **Operador de la demo**, usá **Cambiar perfil → Soy operador** y elegí la clínica en **Mi veterinaria**.
 
 La demo comparte el listado y las asignaciones entre perfiles de la misma pestaña. Al recargar, vuelve a las clínicas y cuentas ficticias iniciales. El operador habitual conserva el acceso a las dos clínicas que traen horarios de ejemplo. Una clínica nueva empieza sin profesionales ni horarios. El alta, el catálogo de operadores y las asignaciones requieren API y persistencia antes de habilitarse para cuentas reales.
+
+## Bajas y cancelación
+
+- En **Mis mascotas**, **Veterinarias**, **Usuarios**, **Equipo** y la agenda del operador, las bajas requieren confirmar el registro por nombre. Para eliminar una clínica o una cuenta de operador, primero quitá su asignación desde la ficha de la clínica. Elegí **Sin operador asignado** y guardá.
+- Las mascotas, clínicas y profesionales con turnos activos se pueden eliminar cuando sus turnos se completan o se cancelan. Para cancelar, usá **Cancelar turno** en Solicitudes pendientes o en la agenda de la clínica. Al cancelar, el turno se conserva en el historial y el horario vuelve a estar disponible si sigue publicado y es futuro. Podés eliminar el horario disponible desde la agenda.
+- Las bajas y la cancelación se simulan en memoria. Los pagos simulados no generan cobros ni reembolsos.
 
 ## Configuración desde Operador
 
