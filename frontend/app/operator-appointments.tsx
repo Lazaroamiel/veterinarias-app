@@ -15,14 +15,17 @@ export type OperatorAppointmentView = "agenda" | "publish" | "pending";
 const viewTitles = { agenda: "Mis turnos", publish: "Publicar horarios", pending: "Solicitudes pendientes" };
 const slotLabel = { singular: "horario", plural: "horarios" };
 
-export function OperatorAppointments({ view, schedule, dispatch, clinicId, operatorId, onClinicChange, onOpen }: {
+export function OperatorAppointments({ view, schedule, dispatch, clinicId, operatorId, agendaDate, onAgendaDateChange, onClinicChange, onOpen, onOpenPet }: {
   view: OperatorAppointmentView;
   schedule: Schedule;
   dispatch: ScheduleDispatch;
   clinicId: string;
   operatorId: string;
+  agendaDate: Date;
+  onAgendaDateChange: (date: Date) => void;
   onClinicChange: (clinicId: string) => void;
   onOpen: (view: "publish" | "pending") => void;
+  onOpenPet: (reservation: Reservation) => void;
 }) {
   const clinic = schedule.clinics.find(item => item.id === clinicId);
   if (!clinic) return null;
@@ -49,7 +52,8 @@ export function OperatorAppointments({ view, schedule, dispatch, clinicId, opera
 
       <OperatorClinicPicker clinics={schedule.clinics} clinic={clinic} onChange={onClinicChange} />
 
-      {view === "agenda" && <OperatorAgenda key={clinic.id} clinic={clinic} operatorId={operatorId} slots={slots} schedule={schedule} dispatch={dispatch} />}
+      {view === "agenda" && <OperatorAgenda key={clinic.id} clinic={clinic} operatorId={operatorId} slots={slots} schedule={schedule} dispatch={dispatch}
+        selectedDate={agendaDate} onSelectDate={onAgendaDateChange} onOpenPet={onOpenPet} />}
       {view === "publish" && <PublishHours key={clinic.id} clinic={clinic} schedule={schedule} dispatch={dispatch} />}
       {view === "pending" && (
         <>
@@ -57,7 +61,8 @@ export function OperatorAppointments({ view, schedule, dispatch, clinicId, opera
           {pending.length === 0 ? <p className="notice">No hay solicitudes pendientes para esta clínica.</p> : (
             <div className="schedule-stack">
               {pending.map(({ reservation, slot }) => (
-                <OperatorRequest key={reservation.id} reservation={reservation} slot={slot} veterinarian={veterinarianName(slot, schedule.veterinarians)} operatorId={operatorId} dispatch={dispatch} feedback={feedback?.reservationId === reservation.id ? feedback : undefined} />
+                <OperatorRequest key={reservation.id} reservation={reservation} slot={slot} veterinarian={veterinarianName(slot, schedule.veterinarians)} operatorId={operatorId} dispatch={dispatch}
+                  onOpenPet={() => onOpenPet(reservation)} feedback={feedback?.reservationId === reservation.id ? feedback : undefined} />
               ))}
             </div>
           )}
@@ -73,6 +78,7 @@ export function OperatorAppointments({ view, schedule, dispatch, clinicId, opera
                     </div>
                     <AppointmentFacts slot={slot} veterinarian={veterinarianName(slot, schedule.veterinarians)} pet={reservation.petName} deposit={reservation.deposit} />
                     <ReservationDeadline reservation={reservation} />
+                    <div className="schedule-actions"><OpenPetButton onOpen={() => onOpenPet(reservation)} /></div>
                   </article>
                 ))}
               </div>
@@ -84,14 +90,16 @@ export function OperatorAppointments({ view, schedule, dispatch, clinicId, opera
   );
 }
 
-function OperatorAgenda({ clinic, operatorId, slots, schedule, dispatch }: {
+function OperatorAgenda({ clinic, operatorId, slots, schedule, dispatch, selectedDate, onSelectDate, onOpenPet }: {
   clinic: Clinic;
   operatorId: string;
   slots: Slot[];
   schedule: Schedule;
   dispatch: ScheduleDispatch;
+  selectedDate: Date;
+  onSelectDate: (date: Date) => void;
+  onOpenPet: (reservation: Reservation) => void;
 }) {
-  const [selectedDate, setSelectedDate] = useState(() => new Date(schedule.now));
   const active = activeReservations(schedule.reservations);
   const visibleSlots = slots.filter(slot => active.has(slot.id) || (slot.startsAt > schedule.now && slotSupportsModality(slot, schedule.veterinarians)));
   const daySlots = visibleSlots.filter(slot => dateKey(slot.startsAt) === dateKey(selectedDate));
@@ -120,7 +128,7 @@ function OperatorAgenda({ clinic, operatorId, slots, schedule, dispatch }: {
       <ScheduleFeedback feedback={schedule.feedback?.action === "delete-slot" || schedule.feedback?.action === "cancel-reservation" ? schedule.feedback : undefined} />
       <ScheduleLegend />
       <div className="appointments-layout">
-        <AppointmentCalendar now={schedule.now} selectedDate={selectedDate} onSelectDate={setSelectedDate} dates={visibleSlots.map(slot => slot.startsAt)} entryLabel={slotLabel} />
+        <AppointmentCalendar now={schedule.now} selectedDate={selectedDate} onSelectDate={onSelectDate} dates={visibleSlots.map(slot => slot.startsAt)} entryLabel={slotLabel} />
         <AppointmentDay selectedDate={selectedDate}>
           {daySlots.length === 0 ? <p className="appointment-empty">No hay horarios para este día.</p> : (
             <ul className="schedule-stack schedule-list">
@@ -135,6 +143,12 @@ function OperatorAgenda({ clinic, operatorId, slots, schedule, dispatch }: {
                       {reservation && isPending(reservation) && <p>{pendingLabel(reservation)}</p>}
                     </div>
                     <StatusTag status={status} />
+                    {reservation && <details className="slot-details">
+                      <summary>Detalle del turno</summary>
+                      <AppointmentFacts slot={slot} veterinarian={veterinarianName(slot, schedule.veterinarians)} pet={reservation.petName}
+                        patientName={reservation.patientName} deposit={reservation.deposit} />
+                      <div className="schedule-actions"><OpenPetButton onOpen={() => onOpenPet(reservation)} /></div>
+                    </details>}
                     {(!reservation || isActiveAppointment(reservation, slot, schedule.now)) && <div className="record-actions">
                       {!reservation && <RecordAction name={`Horario de ${veterinarianName(slot, schedule.veterinarians)} del ${dateLabel.format(slot.startsAt)} a las ${timeLabel.format(slot.startsAt)}`}
                         onConfirm={() => dispatch({ type: "delete-slot", clinicId: clinic.id, operatorId, slotId: slot.id, now: Date.now() })} />}
@@ -206,13 +220,18 @@ function CancelReservation({ reservation, slot, operatorId, dispatch }: {
     onConfirm={() => dispatch({ type: "cancel-reservation", clinicId: slot.clinicId, operatorId, reservationId: reservation.id, now: Date.now() })} />;
 }
 
-function OperatorRequest({ reservation, slot, veterinarian, operatorId, dispatch, feedback }: {
+function OpenPetButton({ onOpen }: { onOpen: () => void }) {
+  return <button type="button" className="secondary" onClick={onOpen}>Ver ficha de la mascota</button>;
+}
+
+function OperatorRequest({ reservation, slot, veterinarian, operatorId, dispatch, feedback, onOpenPet }: {
   reservation: Reservation;
   slot: Slot;
   veterinarian: string;
   operatorId: string;
   dispatch: ScheduleDispatch;
   feedback: Schedule["feedback"];
+  onOpenPet: () => void;
 }) {
   const linkId = `payment-${reservation.id}`;
   const linkError = feedback?.action === "send-link" && feedback.error;
@@ -264,7 +283,10 @@ function OperatorRequest({ reservation, slot, veterinarian, operatorId, dispatch
           <button type="button" className="secondary" onClick={() => dispatch({ ...context, type: "simulate-expiry", now: Date.now() })}>Simular vencimiento</button>
         )}
       </div>
-      <div className="schedule-actions"><CancelReservation reservation={reservation} slot={slot} operatorId={operatorId} dispatch={dispatch} /></div>
+      <div className="schedule-actions">
+        <OpenPetButton onOpen={onOpenPet} />
+        <CancelReservation reservation={reservation} slot={slot} operatorId={operatorId} dispatch={dispatch} />
+      </div>
       {!linkError && <ScheduleFeedback feedback={feedback} />}
     </article>
   );

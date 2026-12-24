@@ -15,7 +15,12 @@ export type Pet = {
   photo: File | null;
 };
 
-function PetPhoto({ photo, alt }: { photo: File; alt: string }) {
+export function petAgeLabel(pet: Pet) {
+  const unit = pet.ageUnit === "months" ? "mes" : "año";
+  return `${pet.age} ${unit}${pet.age === 1 ? "" : unit === "mes" ? "es" : "s"}`;
+}
+
+export function PetPhoto({ photo, alt }: { photo: File; alt: string }) {
   const [url, setUrl] = useState<string>();
   const [failedUrl, setFailedUrl] = useState<string>();
 
@@ -162,7 +167,7 @@ export function PetsSection({ description, enabled, pets, formOpen, onOpenForm, 
               <div>
                 <h2>{pet.name}</h2>
                 <p>{pet.species} · {pet.breed}</p>
-                <p>{pet.age} {pet.ageUnit === "months" ? (pet.age === 1 ? "mes" : "meses") : (pet.age === 1 ? "año" : "años")}</p>
+                <p>{petAgeLabel(pet)}</p>
                 <p>Enfermedades preexistentes: {pet.preexistingConditions ? "Sí" : "No"}</p>
               </div>
               <div className="record-actions">

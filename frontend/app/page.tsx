@@ -8,6 +8,7 @@ import { createDemoSchedule, demoPatient, hasActiveAppointment, scheduleReducer 
 import { ClinicsSection } from "./clinics-section";
 import { OperatorAppointments } from "./operator-appointments";
 import { OperatorClinicSetup } from "./operator-clinic-setup";
+import { OperatorPatients, patientRecordKey } from "./operator-patients";
 import { PatientAppointments, RequestAppointment } from "./patient-appointments";
 import { PetsSection, type Pet } from "./pets-section";
 import { UsersSection } from "./users-section";
@@ -32,7 +33,7 @@ const sections: Record<Role, Section[]> = {
   admin: [
     {id:"home", label:"Inicio", icon:Home, description:"Organizá la atención de tu veterinaria."},
     {id:"my-clinic", label:"Mi veterinaria", icon:Stethoscope, description:"Consultá los datos de la veterinaria y configurá la seña de los turnos."},
-    {id:"patients", label:"Pacientes", icon:PawPrint, description:"Acá estarán las fichas de los pacientes de tu clínica."},
+    {id:"patients", label:"Pacientes", icon:PawPrint, description:"Consulta las fichas de las mascotas atendidas por tu clínica."},
     {id:"agenda", label:"Mis turnos", icon:CalendarDays, description:"Consultá los turnos de tu veterinaria en el almanaque."},
     {id:"team", label:"Equipo", icon:Users, description:"Agregá profesionales y configurá sus modalidades de atención."},
     {id:"payments", label:"Pagos", icon:Wallet, description:"Acá se mostrarán cobros y comisiones cuando se integre Mercado Pago."},
@@ -49,6 +50,7 @@ export default function Page() {
   const nextPetId = useRef(1);
   const [schedule, dispatchSchedule] = useReducer(scheduleReducer, demoMode, createDemoSchedule);
   const [operatorClinic, setOperatorClinic] = useState("vetra");
+  const [agendaDate, setAgendaDate] = useState<Date>();
   const [email,setEmail] = useState("");
   const [password,setPassword] = useState("");
   const [confirm,setConfirm] = useState("");
@@ -67,11 +69,11 @@ export default function Page() {
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, []);
 
-  function openSection(next: string) {
+  function openSection(next: string, keepCurrentStep = false) {
     dispatchSchedule({ type: "clear-feedback" });
     setSteps(history => {
-      const sectionsOnly = history[history.length - 1].includes("/") ? history.slice(0, -1) : history;
-      return sectionsOnly[sectionsOnly.length - 1] === next ? sectionsOnly : [...sectionsOnly, next];
+      const previous = !keepCurrentStep && history[history.length - 1].includes("/") ? history.slice(0, -1) : history;
+      return previous[previous.length - 1] === next ? previous : [...previous, next];
     });
   }
 
@@ -83,6 +85,7 @@ export default function Page() {
   function changeOperatorClinic(clinicId: string) {
     dispatchSchedule({ type: "clear-feedback" });
     setOperatorClinic(clinicId);
+    setAgendaDate(undefined);
   }
 
   function demo(role: Role) {
@@ -135,7 +138,8 @@ export default function Page() {
   const primaryLabel=isPlatformAdmin?"Ver veterinarias":isOperator?"Mis turnos":"Mis mascotas";
   const showPets=profile.role==="client" && current.id==="pets";
   const showAppointments=current.id==="appointments" || current.id==="agenda";
-  const previousSection = menu.find(item => item.id === steps[steps.length - 2]);
+  const previousStep = steps[steps.length - 2];
+  const previousLabel = previousStep === "agenda/pending" ? "Solicitudes pendientes" : menu.find(item => item.id === previousStep?.split("/")[0])?.label;
   const operatorView = currentStep === "agenda/publish" ? "publish" : currentStep === "agenda/pending" ? "pending" : "agenda";
   const headerTitle = petFormOpen ? "Agregar mascota" : currentStep === requestAppointmentStep ? "Solicitar turno" :
     operatorView === "publish" ? "Publicar horarios" : operatorView === "pending" ? "Solicitudes pendientes" : current.label;
@@ -144,8 +148,8 @@ export default function Page() {
     <div className="workspace">
       <header className="workspace-header">
         <div className="workspace-heading">
-          {previousSection && (
-            <button type="button" className="secondary workspace-back" aria-label={`Volver a ${previousSection.label}`} title={`Volver a ${previousSection.label}`} onClick={goBack}>
+          {previousLabel && (
+            <button type="button" className="secondary workspace-back" aria-label={`Volver a ${previousLabel}`} title={`Volver a ${previousLabel}`} onClick={goBack}>
               <ArrowLeft size={20} aria-hidden="true" />
             </button>
           )}
@@ -156,7 +160,7 @@ export default function Page() {
           <button type="button" className="mobile logout" onClick={logout} aria-label={sessionActionLabel} title={sessionActionLabel}><LogOut size={18} aria-hidden="true" /></button>
         </div>
       </header>
-      <main className="dashboard">{error&&<p className="error" role="alert">{error}</p>}{demoMode&&<div className="preview">Modo demostración · Cambiá de perfil en esta pestaña para seguir la prueba. Al recargar se reinicia.</div>}
+      <main className="dashboard">{error&&<p className="error" role="alert">{error}</p>}
       {current.id==="home"?<><div className="intro"><div><div className="eyebrow">{isPlatformAdmin?"PLATAFORMA":isOperator?"PANEL DEL OPERADOR":"MI ESPACIO"}</div><h1>{homeTitle}</h1><p>{operatorAccount ? (operatorClinics.map(clinic => clinic.name).join(" · ") || "Todavía no tenés veterinarias asignadas.") : current.description}</p></div><button className="primary short" onClick={()=>openSection(primarySection)}><CirclePlus size={18}/>{primaryLabel}</button></div>
         <div className="action-grid">{menu.slice(1).map(item=>{const ItemIcon=item.icon;return <button className="action-card" key={item.id} onClick={()=>openSection(item.id)}><span className="action-icon"><ItemIcon size={24}/></span><h2>{item.label}</h2><p>{item.description}</p><span className="card-link">Abrir módulo <ArrowRight size={17}/></span></button>})}</div>
         <section className="empty"><span className="empty-icon"><ClipboardList size={31}/></span><h2>{isPlatformAdmin?"Actividad de plataforma":isOperator?"Actividad de hoy":"Tus próximos turnos"}</h2><p>{isPlatformAdmin?(demoMode?`Veterinarias cargadas: ${clinics.length}`:"Consultá el estado de Veterinarias."):"Consultá el almanaque en Mis turnos."}</p></section>
@@ -164,6 +168,10 @@ export default function Page() {
         <ClinicsSection enabled={demoMode} clinics={clinics} operators={operators} step={currentStep} feedback={schedule.feedback} dispatch={dispatchSchedule} onNavigate={openSection} onBack={goBack} />
       ) : isPlatformAdmin && current.id === "users" ? (
         <UsersSection enabled={demoMode} creating={currentStep === "users/new"} operators={operators} clinics={clinics} feedback={schedule.feedback} dispatch={dispatchSchedule} onCreate={() => openSection("users/new")} onBack={goBack} />
+      ) : isOperator && current.id === "patients" ? (
+        <OperatorPatients enabled={demoMode} clinic={currentClinic} schedule={{ ...schedule, clinics: operatorClinics }} pets={pets}
+          recordKey={currentStep.startsWith("patients/") ? currentStep.slice("patients/".length) : undefined}
+          onClinicChange={changeOperatorClinic} onOpen={key => openSection(`patients/${key}`)} />
       ) : isOperator && (current.id === "my-clinic" || current.id === "team") ? (
         demoMode ? <OperatorClinicSetup view={current.id} clinic={currentClinic} operatorId={profile.id} schedule={{ ...schedule, clinics: operatorClinics }} dispatch={dispatchSchedule} onClinicChange={changeOperatorClinic} />
         : <><div className="intro"><h1>{current.label}</h1></div><p className="notice">La configuración de la veterinaria todavía no está conectada. Podés probarla en la demo.</p></>
@@ -197,8 +205,11 @@ export default function Page() {
             dispatch={dispatchSchedule}
             clinicId={currentClinic.id}
             operatorId={profile.id}
+            agendaDate={agendaDate ?? new Date(schedule.now)}
+            onAgendaDateChange={setAgendaDate}
             onClinicChange={changeOperatorClinic}
             onOpen={view => openSection(`agenda/${view}`)}
+            onOpenPet={reservation => openSection(`patients/${patientRecordKey(reservation)}`, true)}
           />
         ) : <><div className="intro"><h1>Mis turnos</h1></div><p className="notice">Todavía no tenés veterinarias asignadas.</p></> : currentStep === requestAppointmentStep ? (
           <RequestAppointment schedule={schedule} dispatch={dispatchSchedule} pets={pets} onPets={() => openSection("pets")} onFinish={goBack} />

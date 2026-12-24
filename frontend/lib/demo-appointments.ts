@@ -5,7 +5,7 @@ export const modalities: Record<Modality, string> = { "in-person": "Presencial",
 export const appointmentMinutes = 30;
 const minute = 60_000;
 
-export const demoPatient = { id: "sofia", name: "Sofía Molina" };
+export const demoPatient = { id: "sofia", name: "Sofía Molina", email: "sofia@ejemplo.invalid" };
 
 type ClinicSettings = { deposit: number; reviewMinutes: number; paymentMinutes: number };
 export type Clinic = ClinicSettings & ClinicDetails & { id: string; operatorId: string | null; archived?: true };
@@ -36,6 +36,8 @@ export type Reservation = {
   slotId: string;
   patientId: string;
   patientName: string;
+  patientEmail?: string;
+  patientPhone?: string;
   petId: number;
   petName: string;
   deposit: number;
@@ -335,6 +337,7 @@ export function scheduleReducer(previous: Schedule, action: ScheduleAction): Sch
       slotId: slot.id,
       patientId: demoPatient.id,
       patientName: demoPatient.name,
+      patientEmail: demoPatient.email,
       petId: action.petId,
       petName: action.petName,
       deposit: clinic.deposit,
