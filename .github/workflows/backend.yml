@@ -20,3 +20,6 @@ jobs:
 
       - name: Probar API de veterinarias
         run: python3 tests/test_clinics.py
+
+      - name: Probar marca blanca
+        run: python3 tests/test_branding.py
