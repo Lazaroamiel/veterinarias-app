@@ -546,3 +546,20 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
   .live-member-shell .action-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); }
   .live-member-shell .platform-inline-form label { flex-basis:100%; }
 }
+
+/* M06: clinical record, using the portal's existing colors and spacing. */
+.clinical-history { flex: 1 0 100%; min-width:0; max-width:100%; box-sizing:border-box; margin-top:16px; border-top:1px solid var(--line); padding-top:16px; overflow-wrap:anywhere; }
+.clinical-header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:12px; }
+.clinical-header h2 { display:flex; align-items:center; gap:8px; font-size:18px; margin:0 0 4px; }
+.clinical-header p { margin:0; color:var(--muted); }
+.clinical-fields { grid-template-columns:minmax(0,1fr); border:0; padding:0; margin:0; min-width:0; }
+.clinical-fields textarea { width:100%; max-width:100%; box-sizing:border-box; }
+.clinical-list { list-style:none; margin:16px 0 0; padding:0; display:grid; gap:12px; }
+.clinical-entry { border:1px solid var(--line); border-radius:12px; padding:16px; }
+.clinical-entry h3 { margin:7px 0 4px; font-size:17px; }
+.clinical-entry h4 { margin:12px 0 4px; font-size:13px; }
+.clinical-kind { color:var(--muted); font-size:12px; font-weight:650; }
+.clinical-content { white-space:pre-wrap; margin:0; }
+.clinical-private { border-left:3px solid var(--line); padding-left:12px; }
+.clinical-followup { margin:12px 0 0; }
+@media(max-width:640px){.clinical-header button{width:100%;justify-content:center}.clinical-history{flex-basis:100%}.clinical-entry{padding:12px}}

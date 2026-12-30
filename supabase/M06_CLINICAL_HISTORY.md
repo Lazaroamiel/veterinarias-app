@@ -1,0 +1,10 @@
+# M06 — Historia clínica (núcleo)
+Aplicar `20261230000600_m06_clinical_history.sql` después de M05 y ejecutar `tests/m06_clinical_history.sql` (fixtures ficticios, rollback). Publicar backend/frontend después de validar la migración.
+
+- Entradas: consulta, vacunación, tratamiento, aclaración/corrección; fecha de atención, título, resumen familiar obligatorio, nota interna opcional y próxima dosis/control opcional.
+- Solo roles locales `owner` y `veterinarian` activos pueden leer/escribir historial de esa clínica sobre una mascota explícitamente vinculada, según M05. No basta el rol global admin/superadmin; recepción, gerencia y operador no acceden. El propietario de clínica se considera habilitado para registrar atenciones en este MVP; si se requiere distinguir propietario comercial de profesional, añadir capacidad clínica independiente.
+- Autor, clínica, fecha de creación derivados del servidor. No hay edición ni borrado desde API; las correcciones son nuevos registros, no sustituyen el original. El nombre se captura del perfil al registrar (si falta, etiqueta de profesional sin nombre y UUID en proyección interna). No representa validación de matrícula.
+- Familia: obtiene solo título, tipo, fecha, autor visible, clínica, resumen, próximo control. Nunca recibe notas internas ni UUID del autor. Conserva la historia ya publicada si desvincula una clínica o esta se suspende. Archivar mascota oculta su historia sin borrarla.
+- `GET /api/pets/{petId}/history`, `GET /api/clinics/{clinicId}/patients/{petId}/history`, `POST /api/clinics/{clinicId}/patients/{petId}/history` (paginación limit/offset).
+- RLS habilitada, sin permisos directos sobre tabla; funciones RPC con actor real y permisos actuales. Nada de uso de service role en el navegador.
+- Pendiente: documentos/fotos en Storage privado, datos clínicos más estructurados, descarga/exportación, matrícula/firma clínica, recuperación de mascotas archivadas, auditoría de acceso, recordatorios. Sin conectar a turnos todavía.

@@ -12,7 +12,7 @@ INV='30000000-0000-0000-0000-000000000001'
 def b64(o): return base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rstrip('=')
 TOKEN=b64({'alg':'HS256','typ':'JWT'})+'.'+b64({'sub':UID,'exp':int(time.time())+3600,'role':'authenticated','aud':'authenticated'})+'.test'
 USER={'id':UID,'email':'family@example.invalid','aud':'authenticated','role':'authenticated','app_metadata':{},'user_metadata':{},'created_at':'2026-12-30T00:00:00Z'}
-pets=[]; calls=[]; accepted=False
+pets=[]; records=[]; calls=[]; accepted=False
 class Handler(SimpleHTTPRequestHandler):
  def __init__(self,*a,**kw): super().__init__(*a,directory=str(ROOT),**kw)
  def log_message(self,*a): pass
@@ -33,6 +33,11 @@ class Handler(SimpleHTTPRequestHandler):
    assert accepted
    p={'id':PET_ID,'name':'Toby','species':'Perro','breed':None,'age':3,'ageUnit':'years','preexistingConditions':True,'owner':{'id':UID,'email':'test@example.invalid','fullName':'Familia QA','phone':None}}
    return self.result({'items':[p],'total':1,'limit':20,'offset':0})
+  if path==f'/api/clinics/{STAFF_CID}/patients/{PET_ID}/history':
+   assert accepted
+   return self.result({'items':records,'total':len(records),'limit':20,'offset':0})
+  if path==f'/api/pets/{PET_ID}/history':
+   return self.result({'items':[{k:v for k,v in r.items() if k not in ('internalNote','authorId')} for r in records],'total':len(records),'limit':20,'offset':0})
   if path.startswith('/api/'): return self.result({},404)
   return super().do_GET()
  def body(self): return json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or '{}')
@@ -43,6 +48,10 @@ class Handler(SimpleHTTPRequestHandler):
   assert self.headers['Authorization']=='Bearer '+TOKEN
   if self.path==f'/api/account/invitations/{INV}/accept':
    accepted=True; return self.result({'clinicId':STAFF_CID,'role':'veterinarian'})
+  if self.path==f'/api/clinics/{STAFF_CID}/patients/{PET_ID}/history':
+   assert accepted and data['kind']=='vaccination' and data['title']=='Vacuna QA' and data['familySummary']=='Indicaciones QA' and data['internalNote']=='Nota privada QA'
+   r={'id':'50000000-0000-0000-0000-000000000001','clinicName':'Clínica laboral','authorName':'Profesional QA','createdAt':'2026-12-30T00:00:00Z',**data}
+   records.append(r);return self.result(r,201)
   if self.path=='/api/pets':
    assert data['name']=='Luna' and data['preexistingConditions'] is False
    pets.append({'id':PET_ID,**data,'clinics':[]}); return self.result(pets[0],201)
@@ -75,12 +84,29 @@ try:
   expect(page.get_by_role('navigation').get_by_role('button',name='Pacientes',exact=True)).to_be_visible()
   page.get_by_role('navigation').get_by_role('button',name='Pacientes',exact=True).click()
   expect(page.get_by_role('heading',name='Toby')).to_be_visible()
+  page.get_by_role('button',name='Ver historia clínica').click()
+  expect(page.get_by_text('Todavía no hay registros clínicos')).to_be_visible()
+  page.get_by_role('button',name='Registrar atención').click()
+  page.get_by_label('Tipo de registro').select_option('vaccination')
+  page.get_by_label('Nombre de la vacuna').fill('Vacuna QA')
+  page.get_by_label('Resumen e indicaciones para la familia').fill('Indicaciones QA')
+  page.get_by_label('Diagnóstico, tratamiento y notas internas (opcional)').fill('Nota privada QA')
+  page.get_by_role('button',name='Guardar registro').click()
+  expect(page.get_by_text('Nota privada QA',exact=True)).to_be_visible()
+  page.set_viewport_size({'width':390,'height':844})
+  assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Clinical mobile overflow'
+  page.set_viewport_size({'width':1440,'height':900})
   page.get_by_role('navigation').get_by_role('button',name='Mis mascotas').click()
   page.get_by_role('button',name='Agregar mascota').click()
   page.get_by_label('Nombre',exact=True).fill('Luna');page.get_by_label('Especie').fill('Perro');page.get_by_label('Edad',exact=True).fill('4')
   page.get_by_role('radio',name='No',exact=True).check()
   page.get_by_role('button',name='Guardar mascota').click()
   expect(page.get_by_role('heading',name='Luna')).to_be_visible()
+  page.get_by_role('button',name='Ver historia clínica').click()
+  expect(page.get_by_text('Indicaciones QA',exact=True)).to_be_visible()
+  expect(page.get_by_text('Nota privada QA',exact=True)).to_have_count(0)
+  expect(page.get_by_role('button',name='Registrar atención')).to_have_count(0)
+  page.get_by_role('button',name='Cerrar historia').click()
   page.get_by_label('Compartir con una veterinaria').select_option(CID);page.get_by_role('button',name='Compartir ficha').click()
   expect(page.get_by_role('button',name='Desvincular')).to_be_visible()
   page.get_by_role('button',name='Editar').click();page.get_by_label('Nombre',exact=True).fill('Luna QA');page.get_by_role('button',name='Guardar mascota').click()
@@ -93,6 +119,6 @@ try:
   page.get_by_role('button',name='Archivar').click();expect(page.get_by_text('Todavía no hay mascotas cargadas')).to_be_visible()
   assert not errors,errors
   assert ('PUT',f'/api/pets/{PET_ID}/clinics/{CID}') in calls and ('DELETE',f'/api/pets/{PET_ID}') in calls
-  print('PASS: invitation acceptance, membership staff view, pet create/edit/share/unshare/archive, persistence and mobile layout (mock API).')
+  print('PASS: M05 + M06 clinical registration, family-only summaries, persistence and mobile layout (mock API).')
   browser.close()
 finally: srv.shutdown()
