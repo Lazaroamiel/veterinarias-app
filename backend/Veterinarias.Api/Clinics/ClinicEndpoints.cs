@@ -85,7 +85,7 @@ public sealed class ClinicGateway(IHttpClientFactory clients, IConfiguration con
                     HttpStatusCode.Unauthorized => Results.Unauthorized(),
                     HttpStatusCode.Forbidden => Results.StatusCode(403),
                     HttpStatusCode.BadRequest => Results.Problem("Datos de veterinaria inválidos.", statusCode: 400),
-                    HttpStatusCode.Conflict => Results.Problem("No se puede archivar una veterinaria con un operador activo.", statusCode: 409),
+                    HttpStatusCode.Conflict => Results.Problem("No se puede archivar una veterinaria con membresías activas.", statusCode: 409),
                     _ => Results.Problem("Servicio de datos no disponible.", statusCode: 503)
                 };
             using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ctx.RequestAborted));
