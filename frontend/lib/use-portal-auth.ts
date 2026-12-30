@@ -174,6 +174,6 @@ export function usePortalAuth() {
     finally { setBusy(false); }
   }
 
-  return { profile, ready, verifying, busy, mode, error, notice, configured: !!client,
+  return { profile, accessToken: token, ready, verifying, busy, mode, error, notice, configured: !!client,
     sessionPending: !!token && !profile && mode !== "reset", chooseDemo, changeMode, retry, submit, logout };
 }
