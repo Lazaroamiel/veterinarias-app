@@ -4,6 +4,7 @@ using Veterinarias.Api.Auth;
 using Veterinarias.Api.Clinics;
 using Veterinarias.Api.Branding;
 using Veterinarias.Api.Accounts;
+using Veterinarias.Api.Platform;
 
 var builder = WebApplication.CreateBuilder(args);
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
@@ -57,4 +58,5 @@ app.MapGet("/api/superadmin/access", () => Results.Ok(new { allowed = true })).R
 app.MapClinicEndpoints();
 app.MapBrandingEndpoints();
 app.MapAccountEndpoints();
+app.MapPlatformEndpoints();
 app.Run();

@@ -94,7 +94,7 @@ public sealed class AccountGateway(IHttpClientFactory clients, IConfiguration co
                     HttpStatusCode.Unauthorized => Results.Unauthorized(),
                     HttpStatusCode.Forbidden => Results.StatusCode(403),
                     HttpStatusCode.BadRequest => Results.Problem("Solicitud inválida.", statusCode: 400),
-                    HttpStatusCode.Conflict => Results.Problem("Invitación o membresía incompatible con el estado actual.", statusCode: 409),
+                    HttpStatusCode.Conflict => Results.Problem("La operación entra en conflicto con el estado actual.", statusCode: 409),
                     _ => Results.Problem("Servicio de datos no disponible.", statusCode: 503)
                 };
             using var doc = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ctx.RequestAborted));
