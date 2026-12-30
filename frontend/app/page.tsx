@@ -7,6 +7,7 @@ import { usePortalAuth } from "../lib/use-portal-auth";
 import { createDemoSchedule, demoPatient, hasActiveAppointment, scheduleReducer, type Reservation } from "../lib/demo-appointments";
 import { ClinicsSection } from "./clinics-section";
 import { PlatformPanel } from "./platform-panel";
+import { LiveMemberPortal } from "./live-member-portal";
 import { OperatorAppointments } from "./operator-appointments";
 import { OperatorClinicSetup } from "./operator-clinic-setup";
 import { OperatorHome } from "./operator-home";
@@ -135,6 +136,7 @@ export default function Page() {
       <div className="auth-links">{mode==="login"?<><button onClick={()=>switchMode("forgot")}>Olvidé mi contraseña</button><button onClick={()=>switchMode("signup")}>Crear una cuenta</button></>:mode==="reset"?<button onClick={logout}>Cancelar y cerrar sesión</button>:<button onClick={()=>switchMode("login")}>Volver al inicio de sesión</button>}</div></>}
     {notice&&<p className="notice" role="status">{notice}</p>}{(formError||error)&&<p className="error" role="alert">{formError||error}</p>}<p className="version">Veterinarias · v0.2</p></div></section>
   </main>;
+  if (!demoMode && profile.role !== "superadmin") return <LiveMemberPortal key={profile.id} profile={profile} token={access.accessToken ?? ""} brand={<Brand/>} onLogout={logout}/>;
   const menu=profile.role==="superadmin" && !demoMode ? sections.superadmin.filter(item=>item.id==="home" || item.id==="clinics") : sections[profile.role]; const current=menu.find(s=>s.id===section)??menu[0];const Icon=current.icon;
   const isOperator=profile.role==="admin";
   const isPlatformAdmin=profile.role==="superadmin";

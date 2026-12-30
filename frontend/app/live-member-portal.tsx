@@ -1,0 +1,171 @@
+"use client";
+
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { ArrowRight, CalendarDays, CirclePlus, Home, LogOut, PawPrint, Stethoscope, Video } from "lucide-react";
+import { platformRequest as request } from "../lib/platform-api";
+import type { Profile } from "../lib/session";
+
+type Membership = { clinicId: string; clinicName: string; role: "client"|"owner"|"manager"|"veterinarian"|"receptionist"|"operator" };
+type Invitation = { id: string; clinicId: string; clinicName: string; role: Membership["role"]; expiresAt: string };
+type Context = { userId:string; globalRole:string; memberships:Membership[]; invitations:Invitation[] };
+type Branding = {isWhiteLabel:boolean; clinicId?:string; displayName?:string};
+type Link = { clinicId:string; clinicName:string; isAvailable:boolean };
+type PetInput = {name:string;species:string;breed:string|null;age:number;ageUnit:"years"|"months";preexistingConditions:boolean};
+type Pet = PetInput & {id:string;clinics:Link[]};
+type Patient = Omit<PetInput,"preexistingConditions"> & {id:string;preexistingConditions:boolean|null;owner:{id:string;email:string;fullName:string|null;phone:string|null}};
+type List<T> = {items:T[];total:number;limit:number;offset:number};
+const PAGE_SIZE=20;
+const labels:Record<Membership["role"],string>={client:"Cliente",owner:"Propietario de clínica",manager:"Administrador de clínica",veterinarian:"Veterinario",receptionist:"Recepción",operator:"Operador"};
+const message=(e:unknown)=>e instanceof Error?e.message:"No pudimos completar la operación.";
+const ageLabel=(p:{age:number;ageUnit:string})=>p.age+" "+(p.ageUnit==="months"?(p.age===1?"mes":"meses"):(p.age===1?"año":"años"));
+const facts=(p:{species:string;breed:string|null;age:number;ageUnit:string})=>[p.species,p.breed,ageLabel(p)].filter(Boolean).join(" · ");
+
+export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile;token:string;brand:ReactNode;onLogout:()=>void}) {
+  const [section,setSection]=useState("home");
+  const [context,setContext]=useState<Context|null>(null);
+  const [branding,setBranding]=useState<Branding|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [version,setVersion]=useState(0);
+  const [clinicId,setClinicId]=useState("");
+  useEffect(()=>{
+    const abort=new AbortController();
+    setContext(null);setError("");
+    request<Context>(token,"/api/account/context","GET",undefined,abort.signal)
+      .then(x=>{if(!abort.signal.aborted)setContext(x)})
+      .catch(e=>{if(!abort.signal.aborted)setError(message(e))});
+    request<Branding>(token,"/api/branding","GET",undefined,abort.signal)
+      .then(x=>{if(!abort.signal.aborted)setBranding(x)}).catch(()=>{if(!abort.signal.aborted)setBranding(null)});
+    return()=>abort.abort();
+  },[token,version]);
+  const staff=context?.memberships.filter(x=>x.role!=="client")??[];
+  const memberClinics=context?.memberships.filter(x=>x.role==="client")??[];
+  const selected=staff.find(x=>x.clinicId===clinicId)??staff[0];
+  const menu=[{id:"home",label:"Inicio",icon:Home},{id:"pets",label:"Mis mascotas",icon:PawPrint},
+    ...(staff.length?[{id:"patients",label:"Pacientes",icon:Stethoscope}]:[]),
+    {id:"appointments",label:"Mis turnos",icon:CalendarDays},{id:"consultations",label:"Consultas",icon:Video}];
+  const current=menu.find(x=>x.id===section)??menu[0];
+  const role=staff.length?"Personal veterinario":"Paciente";
+  async function accountAction(path:string,success:string) {
+    if(busy)return;setBusy(true);setError("");setNotice("");
+    try{await request(token,path,"POST");setNotice(success);setVersion(x=>x+1);}
+    catch(e){setError(message(e));}finally{setBusy(false);}
+  }
+  return <div className="app-shell live-member-shell">
+    <aside className="sidebar">{brand}<div className="nav-label">ESPACIO {staff.length?"VETERINARIO":"PERSONAL"}</div><nav aria-label="Navegación">
+      {menu.map(item=><button key={item.id} className={current.id===item.id?"nav-button active":"nav-button"} aria-current={current.id===item.id?"page":undefined} onClick={()=>setSection(item.id)}><item.icon size={20}/>{item.label}</button>)}
+    </nav><button className="logout" onClick={onLogout}><LogOut size={18}/> Cerrar sesión</button></aside>
+    <div className="workspace"><header className="workspace-header"><div className="workspace-heading">{current.label}</div><div className="workspace-account"><div className="account"><span className="avatar">{role[0]}</span><span><strong>{role}</strong><small>{profile.email}</small></span></div><button className="mobile logout" aria-label="Cerrar sesión" onClick={onLogout}><LogOut size={18}/></button></div></header>
+      <main className="dashboard">
+      {error&&<p className="error" role="alert">{error} <button className="secondary short" onClick={()=>setVersion(x=>x+1)}>Reintentar</button></p>}
+      {notice&&<p className="notice" role="status">{notice}</p>}
+      {!context?<p className="notice" role="status">{error?"No pudimos verificar los permisos de tu cuenta.":"Verificando acceso…"}</p>: <>
+      {current.id==="home"?<>
+        <div className="intro"><div><div className="eyebrow">{staff.length?"TU VETERINARIA":"MI ESPACIO"}</div><h1>Hola, ¡bienvenido!</h1><p>{staff.length?"Gestioná los pacientes vinculados a tus clínicas.":"Tu espacio para cuidar a tus mascotas."}</p></div><button className="primary short" onClick={()=>setSection(staff.length?"patients":"pets")}><CirclePlus size={18}/>{staff.length?"Pacientes":"Mis mascotas"}</button></div>
+        {context.invitations.length>0&&<section className="schedule-panel"><h2>Invitaciones pendientes</h2>{context.invitations.map(i=><div key={i.id} className="patient-list-entry"><div><strong>{i.clinicName}</strong><p>{labels[i.role]}</p></div><button className="primary short" disabled={busy} onClick={()=>void accountAction("/api/account/invitations/"+i.id+"/accept","Invitación aceptada.")}>Aceptar invitación</button></div>)}</section>}
+        {branding?.isWhiteLabel&&branding.clinicId&&!context.memberships.some(x=>x.clinicId===branding.clinicId)&&<section className="schedule-panel"><h2>{branding.displayName??"Esta veterinaria"}</h2><p>Vinculá tu cuenta como cliente de esta clínica.</p><button className="primary short" disabled={busy} onClick={()=>void accountAction("/api/account/join-clinic","Cuenta vinculada a la veterinaria.")}>Vincular mi cuenta</button></section>}
+        <div className="action-grid">{menu.slice(1).map(item=><button className="action-card" key={item.id} onClick={()=>setSection(item.id)}><span className="action-icon"><item.icon size={24}/></span><h2>{item.label}</h2><span className="card-link">Abrir módulo <ArrowRight size={17}/></span></button>)}</div>
+        {context.memberships.length>0&&<section className="schedule-panel"><h2>Mis veterinarias</h2>{context.memberships.map(m=><p key={m.clinicId}>{m.clinicName} · {labels[m.role]}</p>)}</section>}
+      </>:current.id==="pets"?<FamilyPets token={token} clinics={memberClinics}/>:current.id==="patients"&&selected?<>
+        <div className="intro"><div><h1>Pacientes</h1><p>Mascotas compartidas con tu veterinaria.</p></div></div>
+        <div className="schedule-panel schedule-fields"><label htmlFor="m05-clinic">Veterinaria</label><select id="m05-clinic" value={selected.clinicId} onChange={e=>setClinicId(e.target.value)}>{staff.map(m=><option key={m.clinicId} value={m.clinicId}>{m.clinicName} · {labels[m.role]}</option>)}</select></div>
+        <ClinicPatients key={selected.clinicId} token={token} clinicId={selected.clinicId}/>
+      </>:<><div className="intro"><h1>{current.label}</h1></div><p className="notice">Este módulo aún no está conectado.</p></>}
+      </>}
+      </main></div>
+  </div>;
+}
+
+function Pagination({data,offset,change,busy}:{data:List<unknown>|null;offset:number;change:(v:number)=>void;busy:boolean}) {
+  if(!data||(!data.total&&!offset))return null;
+  return <div className="platform-actions"><span className="schedule-meta">{data.total?offset+1:0} – {Math.min(offset+data.items.length,data.total)} de {data.total}</span><button className="secondary" disabled={busy||offset===0} onClick={()=>change(Math.max(0,offset-PAGE_SIZE))}>Anterior</button><button className="secondary" disabled={busy||offset+PAGE_SIZE>=data.total} onClick={()=>change(offset+PAGE_SIZE)}>Siguiente</button></div>;
+}
+function useList<T>(token:string,path:string,version:number) {
+  const [data,setData]=useState<List<T>|null>(null);
+  const [error,setError]=useState("");
+  const [loading,setLoading]=useState(true);
+  useEffect(()=>{
+    const abort=new AbortController();
+    setData(null);setError("");setLoading(true);
+    request<List<T>>(token,path,"GET",undefined,abort.signal).then(d=>{if(!abort.signal.aborted)setData(d)})
+      .catch(e=>{if(!abort.signal.aborted)setError(message(e))}).finally(()=>{if(!abort.signal.aborted)setLoading(false)});
+    return()=>abort.abort();
+  },[token,path,version]);
+  return {data,error,loading};
+}
+
+function FamilyPets({token,clinics}:{token:string;clinics:Membership[]}) {
+  const [edit,setEdit]=useState<Pet|"new"|null>(null);
+  const [offset,setOffset]=useState(0);
+  const [version,setVersion]=useState(0);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const {data,error:loadError,loading}=useList<Pet>(token,"/api/pets?limit="+PAGE_SIZE+"&offset="+offset,version);
+  function start(p:Pet|"new"){setEdit(p);setError("");setNotice("");}
+  async function mutate(path:string,method:string,body:unknown,success:string,done?:()=>void){
+    if(busy)return;setBusy(true);setError("");setNotice("");
+    try{await request(token,path,method,body);done?.();setNotice(success);setVersion(x=>x+1);}
+    catch(e){setError(message(e))}finally{setBusy(false)}
+  }
+  function save(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();const f=new FormData(e.currentTarget);
+    const body:PetInput={name:String(f.get("name")).trim(),species:String(f.get("species")).trim(),
+      breed:String(f.get("breed")).trim()||null,age:Number(f.get("age")),ageUnit:f.get("ageUnit")==="months"?"months":"years",
+      preexistingConditions:f.get("conditions")==="yes"};
+    if(edit==="new")void mutate("/api/pets","POST",body,"Mascota registrada.",()=>{setEdit(null);setOffset(0)});
+    else if(edit)void mutate("/api/pets/"+edit.id,"PUT",body,"Datos actualizados.",()=>setEdit(null));
+  }
+  const p=edit==="new"?undefined:edit??undefined;
+  return <>
+    <div className="intro pets-heading"><div><h1>Mis mascotas</h1><p>Registrá y compartí los perfiles con tus veterinarias.</p></div><button className="primary short" disabled={busy} onClick={()=>start("new")}><CirclePlus size={20}/> Agregar mascota</button></div>
+    {(error||loadError)&&<p className="error" role="alert">{error||loadError}{loadError&&<button className="secondary" onClick={()=>setVersion(x=>x+1)}>Reintentar</button>}</p>}
+    {notice&&<p className="notice" role="status">{notice}</p>}
+    {edit&&<form key={p?.id??"new"} className="pet-form" onSubmit={save}>
+      <h2>{p?"Editar mascota":"Agregar mascota"}</h2>
+      <fieldset disabled={busy} className="pet-form-grid">
+        <div><label htmlFor="m05-name">Nombre</label><input id="m05-name" name="name" required maxLength={100} defaultValue={p?.name}/></div>
+        <div><label htmlFor="m05-species">Especie</label><input id="m05-species" name="species" required maxLength={80} defaultValue={p?.species} placeholder="Ej. perro"/></div>
+        <div><label htmlFor="m05-breed">Raza (opcional)</label><input id="m05-breed" name="breed" maxLength={100} defaultValue={p?.breed??""}/></div>
+        <div className="pet-age-fields"><div><label htmlFor="m05-age">Edad</label><input id="m05-age" name="age" required type="number" min={0} max={1200} step={1} defaultValue={p?.age}/></div>
+          <div><label htmlFor="m05-unit">Unidad de edad</label><select id="m05-unit" name="ageUnit" defaultValue={p?.ageUnit??"years"}><option value="years">Años</option><option value="months">Meses</option></select></div></div>
+      </fieldset>
+      <fieldset className="pet-conditions" disabled={busy}><legend>Enfermedades preexistentes</legend><label><input name="conditions" type="radio" value="yes" required defaultChecked={p?.preexistingConditions===true}/> Sí</label><label><input name="conditions" type="radio" value="no" required defaultChecked={p?.preexistingConditions===false}/> No</label></fieldset>
+      <div className="pet-form-actions"><button className="primary short" disabled={busy} type="submit">Guardar mascota</button><button type="button" className="secondary" disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button></div>
+    </form>}
+    {loading?<p role="status">Cargando mascotas…</p>:data?.items.length?<ul className="pet-list">{data.items.map(p=><li key={p.id} className="schedule-panel">
+      <div className="patient-list-entry"><span className="action-icon"><PawPrint size={24}/></span><div><h2>{p.name}</h2><p>{facts(p)}</p><p>Enfermedades preexistentes: {p.preexistingConditions?"Sí":"No"}</p></div>
+      <button className="secondary" disabled={busy} onClick={()=>start(p)}>Editar</button><button className="secondary record-danger" disabled={busy} onClick={()=>{if(window.confirm("¿Archivar a "+p.name+"? Dejará de mostrarse a las clínicas."))void mutate("/api/pets/"+p.id,"DELETE",undefined,"Mascota archivada.",()=>{setEdit(null);if(data.items.length===1&&offset>0)setOffset(offset-PAGE_SIZE)})}}>Archivar</button></div>
+      <h3>Veterinarias vinculadas</h3>
+      {p.clinics.map(c=><div key={c.clinicId} className="patient-list-entry"><span>{c.clinicName}{!c.isAvailable?" · Sin acceso activo":""}</span><button className="secondary" disabled={busy} onClick={()=>{if(window.confirm("¿Dejar de compartir este perfil con "+c.clinicName+"?"))void mutate("/api/pets/"+p.id+"/clinics/"+c.clinicId,"DELETE",undefined,"Vinculación revocada.")}}>Desvincular</button></div>)}
+      {!p.clinics.length&&<p className="schedule-meta">El perfil solo es visible para vos.</p>}
+      <SharePet pet={p} clinics={clinics} busy={busy} onShare={id=>void mutate("/api/pets/"+p.id+"/clinics/"+id,"PUT",undefined,"Mascota vinculada.")}/>
+    </li>)}</ul>:data&&!edit?<section className="empty module"><span className="empty-icon"><PawPrint size={32}/></span><h2>Todavía no hay mascotas cargadas</h2><p>Agregá tu primera mascota.</p></section>:null}
+    <Pagination data={data} offset={offset} change={setOffset} busy={busy||loading}/>
+  </>;
+}
+function SharePet({pet,clinics,busy,onShare}:{pet:Pet;clinics:Membership[];busy:boolean;onShare:(id:string)=>void}){
+  const options=clinics.filter(c=>!pet.clinics.some(x=>x.clinicId===c.clinicId));
+  const [choice,setChoice]=useState("");
+  const selected=options.find(x=>x.clinicId===choice)?.clinicId??"";
+  if(!options.length)return null;
+  return <form className="platform-inline-form" onSubmit={e=>{e.preventDefault();if(selected)onShare(selected)}}>
+    <label htmlFor={"share-"+pet.id}>Compartir con una veterinaria<select id={"share-"+pet.id} required value={selected} disabled={busy} onChange={e=>setChoice(e.target.value)}><option value="">Elegí una veterinaria</option>{options.map(x=><option value={x.clinicId} key={x.clinicId}>{x.clinicName}</option>)}</select></label><button className="primary short" disabled={busy||!selected}>Compartir ficha</button>
+  </form>;
+}
+
+function ClinicPatients({token,clinicId}:{token:string;clinicId:string}){
+  const [query,setQuery]=useState("");const [filter,setFilter]=useState("");const [offset,setOffset]=useState(0);const [version,setVersion]=useState(0);
+  const path="/api/clinics/"+clinicId+"/patients?"+new URLSearchParams({q:filter,limit:String(PAGE_SIZE),offset:String(offset)});
+  const {data,error,loading}=useList<Patient>(token,path,version);
+  return <>
+    <form className="schedule-panel schedule-fields patient-search" onSubmit={e=>{e.preventDefault();setFilter(query.trim());setOffset(0)}}>
+      <label htmlFor="m05-patient-search">Buscar por mascota o dueño</label><input id="m05-patient-search" type="search" maxLength={100} value={query} onChange={e=>setQuery(e.target.value)}/><button className="secondary">Buscar</button>
+    </form>
+    {error&&<p className="error" role="alert">{error} <button className="secondary" onClick={()=>setVersion(x=>x+1)}>Reintentar</button></p>}
+    {loading?<p role="status">Cargando pacientes…</p>:data?.items.length?<ul className="pet-list">{data.items.map(p=><li key={p.id} className="schedule-panel patient-profile">
+      <span className="action-icon"><PawPrint size={24}/></span><div><h2>{p.name}</h2><p>{facts(p)}</p>{p.preexistingConditions!==null&&<p>Enfermedades preexistentes: {p.preexistingConditions?"Sí":"No"}</p>}<h3>Dueño</h3><p>{p.owner.fullName??p.owner.email}</p>{p.owner.fullName&&<p>{p.owner.email}</p>}{p.owner.phone&&<p>{p.owner.phone}</p>}</div></li>)}</ul>:data&&<p className="notice">No hay mascotas compartidas para esta búsqueda.</p>}
+    <Pagination data={data} offset={offset} change={setOffset} busy={loading}/>
+  </>;
+}

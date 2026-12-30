@@ -517,3 +517,32 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
   .platform-tabbar button { padding:9px 10px;font-size:13px; }
   .platform-actions button,.platform-inline-form button { flex:1; }
 }
+
+/* M05: keep the existing portal styling and contain the real member layouts. */
+.live-member-shell .dashboard { min-width:0; overflow-wrap:anywhere; }
+.live-member-shell .pets-heading { flex-wrap:wrap; }
+.live-member-shell .pet-list { grid-template-columns:minmax(0,1fr); }
+.live-member-shell .schedule-panel,
+.live-member-shell .pet-form { min-width:0; max-width:100%; }
+.live-member-shell .schedule-panel h3 { font-size:15px; margin:16px 0 6px; }
+.live-member-shell .schedule-panel + .schedule-panel { margin-top:14px; }
+.live-member-shell .pet-form-grid { border:0; padding:0; margin:0; min-width:0; }
+.live-member-shell .pet-form-grid > div,
+.live-member-shell .patient-list-entry > div,
+.live-member-shell .platform-inline-form label { min-width:0; }
+.live-member-shell .platform-inline-form label { flex:1 1 220px; }
+.live-member-shell select { display:block; width:100%; min-width:0; max-width:100%; padding:10px; min-height:44px; border:1px solid var(--line); border-radius:10px; background:var(--white); color:var(--ink); font:inherit; }
+.live-member-shell .schedule-panel > .patient-list-entry { margin-top:8px; }
+@media(max-width:800px) {
+  .live-member-shell .sidebar nav { width:100%; max-width:100%; }
+  .live-member-shell .pets-heading { flex-direction:column; align-items:flex-start; }
+  .live-member-shell .workspace-account { min-width:0; max-width:65%; }
+  .live-member-shell .account { min-width:0; }
+  .live-member-shell .account strong { overflow-wrap:anywhere; }
+}
+@media(max-width:520px) {
+  .live-member-shell .pet-form-grid { grid-template-columns:minmax(0,1fr); }
+  .live-member-shell .platform-inline-form { align-items:stretch; }
+  .live-member-shell .action-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); }
+  .live-member-shell .platform-inline-form label { flex-basis:100%; }
+}

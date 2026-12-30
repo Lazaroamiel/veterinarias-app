@@ -1,10 +1,10 @@
 name: Verificar frontend
 on:
   pull_request:
-    paths: ['frontend/**', 'tests/test_platform_frontend.py', '.github/workflows/frontend.yml']
+    paths: ['frontend/**', 'tests/test_platform_frontend.py', 'tests/test_pets_frontend.py', '.github/workflows/frontend.yml']
   push:
     branches: [main]
-    paths: ['frontend/**', 'tests/test_platform_frontend.py', '.github/workflows/frontend.yml']
+    paths: ['frontend/**', 'tests/test_platform_frontend.py', 'tests/test_pets_frontend.py', '.github/workflows/frontend.yml']
 permissions:
   contents: read
 jobs:
@@ -33,3 +33,4 @@ jobs:
             python -m playwright install --with-deps chromium
           fi
       - run: python tests/test_platform_frontend.py
+      - run: python tests/test_pets_frontend.py
