@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, CalendarDays, CirclePlus, Home, LogOut, PawPrint, Stethoscope, Video } from "lucide-react";
 import { platformRequest as request } from "../lib/platform-api";
 import type { Profile } from "../lib/session";
+import { ClinicalHistory } from "./clinical-history";
 
 type Membership = { clinicId: string; clinicName: string; role: "client"|"owner"|"manager"|"veterinarian"|"receptionist"|"operator" };
 type Invitation = { id: string; clinicId: string; clinicName: string; role: Membership["role"]; expiresAt: string };
@@ -70,7 +71,7 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
       </>:current.id==="pets"?<FamilyPets token={token} clinics={memberClinics}/>:current.id==="patients"&&selected?<>
         <div className="intro"><div><h1>Pacientes</h1><p>Mascotas compartidas con tu veterinaria.</p></div></div>
         <div className="schedule-panel schedule-fields"><label htmlFor="m05-clinic">Veterinaria</label><select id="m05-clinic" value={selected.clinicId} onChange={e=>setClinicId(e.target.value)}>{staff.map(m=><option key={m.clinicId} value={m.clinicId}>{m.clinicName} · {labels[m.role]}</option>)}</select></div>
-        <ClinicPatients key={selected.clinicId} token={token} clinicId={selected.clinicId}/>
+        <ClinicPatients key={selected.clinicId} token={token} clinicId={selected.clinicId} clinical={["owner","veterinarian"].includes(selected.role)}/>
       </>:<><div className="intro"><h1>{current.label}</h1></div><p className="notice">Este módulo aún no está conectado.</p></>}
       </>}
       </main></div>
@@ -97,6 +98,7 @@ function useList<T>(token:string,path:string,version:number) {
 
 function FamilyPets({token,clinics}:{token:string;clinics:Membership[]}) {
   const [edit,setEdit]=useState<Pet|"new"|null>(null);
+  const [history,setHistory]=useState<string|null>(null);
   const [offset,setOffset]=useState(0);
   const [version,setVersion]=useState(0);
   const [busy,setBusy]=useState(false);
@@ -137,6 +139,8 @@ function FamilyPets({token,clinics}:{token:string;clinics:Membership[]}) {
     {loading?<p role="status">Cargando mascotas…</p>:data?.items.length?<ul className="pet-list">{data.items.map(p=><li key={p.id} className="schedule-panel">
       <div className="patient-list-entry"><span className="action-icon"><PawPrint size={24}/></span><div><h2>{p.name}</h2><p>{facts(p)}</p><p>Enfermedades preexistentes: {p.preexistingConditions?"Sí":"No"}</p></div>
       <button className="secondary" disabled={busy} onClick={()=>start(p)}>Editar</button><button className="secondary record-danger" disabled={busy} onClick={()=>{if(window.confirm("¿Archivar a "+p.name+"? Dejará de mostrarse a las clínicas."))void mutate("/api/pets/"+p.id,"DELETE",undefined,"Mascota archivada.",()=>{setEdit(null);if(data.items.length===1&&offset>0)setOffset(offset-PAGE_SIZE)})}}>Archivar</button></div>
+      <button className="secondary" onClick={()=>setHistory(history===p.id?null:p.id)} aria-expanded={history===p.id}>Ver historia clínica</button>
+      {history===p.id&&<ClinicalHistory key={p.id} token={token} petId={p.id} petName={p.name} onClose={()=>setHistory(null)}/>}
       <h3>Veterinarias vinculadas</h3>
       {p.clinics.map(c=><div key={c.clinicId} className="patient-list-entry"><span>{c.clinicName}{!c.isAvailable?" · Sin acceso activo":""}</span><button className="secondary" disabled={busy} onClick={()=>{if(window.confirm("¿Dejar de compartir este perfil con "+c.clinicName+"?"))void mutate("/api/pets/"+p.id+"/clinics/"+c.clinicId,"DELETE",undefined,"Vinculación revocada.")}}>Desvincular</button></div>)}
       {!p.clinics.length&&<p className="schedule-meta">El perfil solo es visible para vos.</p>}
@@ -155,7 +159,8 @@ function SharePet({pet,clinics,busy,onShare}:{pet:Pet;clinics:Membership[];busy:
   </form>;
 }
 
-function ClinicPatients({token,clinicId}:{token:string;clinicId:string}){
+function ClinicPatients({token,clinicId,clinical}:{token:string;clinicId:string;clinical:boolean}){
+  const [history,setHistory]=useState<string|null>(null);
   const [query,setQuery]=useState("");const [filter,setFilter]=useState("");const [offset,setOffset]=useState(0);const [version,setVersion]=useState(0);
   const path="/api/clinics/"+clinicId+"/patients?"+new URLSearchParams({q:filter,limit:String(PAGE_SIZE),offset:String(offset)});
   const {data,error,loading}=useList<Patient>(token,path,version);
@@ -165,7 +170,7 @@ function ClinicPatients({token,clinicId}:{token:string;clinicId:string}){
     </form>
     {error&&<p className="error" role="alert">{error} <button className="secondary" onClick={()=>setVersion(x=>x+1)}>Reintentar</button></p>}
     {loading?<p role="status">Cargando pacientes…</p>:data?.items.length?<ul className="pet-list">{data.items.map(p=><li key={p.id} className="schedule-panel patient-profile">
-      <span className="action-icon"><PawPrint size={24}/></span><div><h2>{p.name}</h2><p>{facts(p)}</p>{p.preexistingConditions!==null&&<p>Enfermedades preexistentes: {p.preexistingConditions?"Sí":"No"}</p>}<h3>Dueño</h3><p>{p.owner.fullName??p.owner.email}</p>{p.owner.fullName&&<p>{p.owner.email}</p>}{p.owner.phone&&<p>{p.owner.phone}</p>}</div></li>)}</ul>:data&&<p className="notice">No hay mascotas compartidas para esta búsqueda.</p>}
+      <span className="action-icon"><PawPrint size={24}/></span><div><h2>{p.name}</h2><p>{facts(p)}</p>{p.preexistingConditions!==null&&<p>Enfermedades preexistentes: {p.preexistingConditions?"Sí":"No"}</p>}<h3>Dueño</h3><p>{p.owner.fullName??p.owner.email}</p>{p.owner.fullName&&<p>{p.owner.email}</p>}{p.owner.phone&&<p>{p.owner.phone}</p>}{clinical&&<button className="secondary" onClick={()=>setHistory(history===p.id?null:p.id)} aria-expanded={history===p.id}>Ver historia clínica</button>}</div>{clinical&&history===p.id&&<ClinicalHistory key={p.id} token={token} petId={p.id} clinicId={clinicId} petName={p.name} onClose={()=>setHistory(null)}/>}</li>)}</ul>:data&&<p className="notice">No hay mascotas compartidas para esta búsqueda.</p>}
     <Pagination data={data} offset={offset} change={setOffset} busy={loading}/>
   </>;
 }
