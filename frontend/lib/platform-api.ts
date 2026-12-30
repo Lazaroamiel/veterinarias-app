@@ -27,7 +27,7 @@ export async function platformRequest<T>(token: string, path: string, method = "
     throw new Error(validation || ({
       400:"Revisá los datos ingresados.", 401:"Tu sesión venció. Volvé a iniciar sesión.",
       403:"No tenés permiso o tu correo todavía no está confirmado.", 404:"No encontramos el recurso solicitado.",
-      409:"El dominio, la invitación o el estado actual entra en conflicto con esta operación.",
+      409:"La operación entra en conflicto con el estado actual. Actualizá e intentá nuevamente.",
       503:"El servicio de datos no está disponible. Intentá nuevamente."
     } as Record<number,string>)[res.status] || "No pudimos completar la operación.");
   }

@@ -563,3 +563,26 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
 .clinical-private { border-left:3px solid var(--line); padding-left:12px; }
 .clinical-followup { margin:12px 0 0; }
 @media(max-width:640px){.clinical-header button{width:100%;justify-content:center}.clinical-history{flex-basis:100%}.clinical-entry{padding:12px}}
+
+/* M07: live agenda, using the same calendar and portal components as the demo. */
+.live-schedule { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; min-width:0; margin-top:16px; }
+.live-agenda-toolbar { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; min-width:0; }
+.live-agenda-toolbar .schedule-fields { flex:1 1 180px; min-width:0; grid-template-columns:minmax(0,1fr); margin:0; }
+.live-agenda-toolbar button { flex:0 1 auto; }
+.live-turn-form fieldset { border:0; padding:0; min-width:0; }
+.live-turn-form > button { margin-right:10px; margin-top:12px; }
+.live-turn-card { min-width:0; overflow-wrap:anywhere; display:grid; gap:6px; }
+.live-turn-card p { margin:0; display:flex; align-items:center; gap:5px; }
+.live-turn-tag { border-radius:999px; padding:5px 9px; font-size:11px; line-height:1.2; font-weight:650; color:var(--muted); background:var(--bg); max-width:100%; overflow-wrap:anywhere; }
+.live-turn-pending { background:#fff0d8; color:#87540e; }
+.live-turn-confirmed,.live-turn-completed { background:#e2f4e9; color:#236745; }
+.live-turn-cancelled,.live-turn-no_show { background:#f9e7e5; color:#933b33; }
+.live-other-turns { margin-top:16px; }
+.live-other-turns .schedule-stack { margin-top:12px; }
+.live-slot-option { display:flex; align-items:center; gap:12px; margin:0; cursor:pointer; }
+.live-slot-option.chosen { border-color:var(--accent); background:var(--accent-soft); }
+.live-slot-option input { width:auto; flex:none; accent-color:var(--accent); }
+.live-slot-option > span { display:grid; gap:5px; min-width:0; }
+.live-schedule .schedule-record-heading { flex-wrap:wrap; }
+.live-schedule .appointment-panel { min-width:0; }
+@media(max-width:560px){.live-turn-form input[type="datetime-local"]{max-width:100%;min-width:0}.live-agenda-toolbar>*{width:100%}.live-agenda-toolbar button{justify-content:center}.live-schedule .schedule-fields{grid-template-columns:minmax(0,1fr)}}
