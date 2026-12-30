@@ -88,7 +88,7 @@ try:
   page.reload();page.get_by_role('navigation').get_by_role('button',name='Mis mascotas').click()
   expect(page.get_by_role('heading',name='Luna QA')).to_be_visible()
   page.set_viewport_size({'width':390,'height':844})
-  assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),'mobile overflow'
+  assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), page.evaluate('''() => [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && getComputedStyle(e).position !== 'fixed').slice(0,15).map(e => ({tag:e.tagName,cls:e.className,w:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right}))''')
   page.get_by_role('button',name='Desvincular').click();expect(page.get_by_text('El perfil solo es visible para vos.')).to_be_visible()
   page.get_by_role('button',name='Archivar').click();expect(page.get_by_text('Todavía no hay mascotas cargadas')).to_be_visible()
   assert not errors,errors

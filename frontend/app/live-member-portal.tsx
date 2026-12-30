@@ -52,7 +52,7 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
     try{await request(token,path,"POST");setNotice(success);setVersion(x=>x+1);}
     catch(e){setError(message(e));}finally{setBusy(false);}
   }
-  return <div className="app-shell">
+  return <div className="app-shell live-member-shell">
     <aside className="sidebar">{brand}<div className="nav-label">ESPACIO {staff.length?"VETERINARIO":"PERSONAL"}</div><nav aria-label="Navegación">
       {menu.map(item=><button key={item.id} className={current.id===item.id?"nav-button active":"nav-button"} aria-current={current.id===item.id?"page":undefined} onClick={()=>setSection(item.id)}><item.icon size={20}/>{item.label}</button>)}
     </nav><button className="logout" onClick={onLogout}><LogOut size={18}/> Cerrar sesión</button></aside>
