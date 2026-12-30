@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Veterinarias.Api.Auth;
@@ -69,12 +69,13 @@ public sealed class ClinicGateway(IHttpClientFactory clients, IConfiguration con
         using var req = new HttpRequestMessage(HttpMethod.Post, settings.Url + "/rest/v1/rpc/m02_clinics");
         req.Headers.Authorization = token;
         req.Headers.Add("apikey", settings.PublishableKey);
-        req.Content = JsonContent.Create(new
+        var json = JsonSerializer.Serialize(new
         {
             p_action = action, p_id = id, p_name = input?.Name?.Trim(), p_address = input?.Address?.Trim(),
             p_phone = input?.Phone?.Trim(), p_email = input?.Email?.Trim(),
             p_deposit_amount = input?.DepositAmount, p_review_minutes = input?.ReviewMinutes, p_payment_minutes = input?.PaymentMinutes
         });
+        req.Content = new StringContent(json, Encoding.UTF8, "application/json");
         try
         {
             using var response = await clients.CreateClient("supabase").SendAsync(req, ctx.RequestAborted);
