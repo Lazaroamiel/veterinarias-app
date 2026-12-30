@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Veterinarias.Api.Auth;
@@ -82,7 +81,10 @@ public sealed class AccountGateway(IHttpClientFactory clients, IConfiguration co
         using var req = new HttpRequestMessage(HttpMethod.Post, settings.Url + "/rest/v1/rpc/" + rpc);
         req.Headers.Authorization = token;
         req.Headers.Add("apikey", settings.PublishableKey);
-        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload);
+        req.Content = new ByteArrayContent(bytes);
+        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        req.Content.Headers.ContentLength = bytes.Length;
         try
         {
             using var response = await clients.CreateClient("supabase").SendAsync(req, ctx.RequestAborted);
