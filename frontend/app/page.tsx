@@ -6,6 +6,7 @@ import { demoMode, type Role } from "../lib/session";
 import { usePortalAuth } from "../lib/use-portal-auth";
 import { createDemoSchedule, demoPatient, hasActiveAppointment, scheduleReducer, type Reservation } from "../lib/demo-appointments";
 import { ClinicsSection } from "./clinics-section";
+import { PlatformPanel } from "./platform-panel";
 import { OperatorAppointments } from "./operator-appointments";
 import { OperatorClinicSetup } from "./operator-clinic-setup";
 import { OperatorHome } from "./operator-home";
@@ -134,7 +135,7 @@ export default function Page() {
       <div className="auth-links">{mode==="login"?<><button onClick={()=>switchMode("forgot")}>Olvidé mi contraseña</button><button onClick={()=>switchMode("signup")}>Crear una cuenta</button></>:mode==="reset"?<button onClick={logout}>Cancelar y cerrar sesión</button>:<button onClick={()=>switchMode("login")}>Volver al inicio de sesión</button>}</div></>}
     {notice&&<p className="notice" role="status">{notice}</p>}{(formError||error)&&<p className="error" role="alert">{formError||error}</p>}<p className="version">Veterinarias · v0.2</p></div></section>
   </main>;
-  const menu=sections[profile.role]; const current=menu.find(s=>s.id===section)??menu[0];const Icon=current.icon;
+  const menu=profile.role==="superadmin" && !demoMode ? sections.superadmin.filter(item=>item.id==="home" || item.id==="clinics") : sections[profile.role]; const current=menu.find(s=>s.id===section)??menu[0];const Icon=current.icon;
   const isOperator=profile.role==="admin";
   const isPlatformAdmin=profile.role==="superadmin";
   const operatorAccount = isOperator && demoMode ? operators.find(account => account.id === profile.id) : undefined;
@@ -152,7 +153,7 @@ export default function Page() {
     previousStep?.startsWith("agenda/turno/") ? "Detalle del turno" : menu.find(item => item.id === previousStep?.split("/")[0])?.label;
   const operatorView = currentStep === "agenda/publish" ? "publish" : currentStep === "agenda/pending" ? "pending" : "agenda";
   const appointmentId = currentStep.startsWith("agenda/turno/") ? currentStep.slice("agenda/turno/".length) : undefined;
-  const headerTitle = petFormOpen ? "Agregar mascota" : currentStep === requestAppointmentStep ? "Solicitar turno" :
+  const headerTitle = isPlatformAdmin && !demoMode && currentStep === "clinics/new" ? "Nueva veterinaria" : isPlatformAdmin && !demoMode && currentStep.startsWith("clinics/") ? "Ficha de veterinaria" : petFormOpen ? "Agregar mascota" : currentStep === requestAppointmentStep ? "Solicitar turno" :
     appointmentId ? "Detalle del turno" : operatorView === "publish" ? "Publicar horarios" : operatorView === "pending" ? "Solicitudes pendientes" : current.label;
   const operatorSchedule = { ...schedule, clinics: operatorClinics };
   return <div className="app-shell">
@@ -173,7 +174,7 @@ export default function Page() {
         </div>
       </header>
       <main className="dashboard">{error&&<p className="error" role="alert">{error}</p>}
-      {current.id==="home"?<><div className="intro"><div><div className="eyebrow">{isPlatformAdmin?"PLATAFORMA":isOperator?"PANEL DEL OPERADOR":"MI ESPACIO"}</div><h1>{homeTitle}</h1><p>{operatorAccount ? (operatorClinics.map(clinic => clinic.name).join(" · ") || "Todavía no tenés veterinarias asignadas.") : current.description}</p></div><button className="primary short" onClick={()=>openSection(primarySection)}><CirclePlus size={18}/>{primaryLabel}</button></div>
+      {isPlatformAdmin && !demoMode ? <PlatformPanel key={access.accessToken} token={access.accessToken ?? ""} step={currentStep} onNavigate={openSection} onBack={goBack}/> : current.id==="home"?<><div className="intro"><div><div className="eyebrow">{isPlatformAdmin?"PLATAFORMA":isOperator?"PANEL DEL OPERADOR":"MI ESPACIO"}</div><h1>{homeTitle}</h1><p>{operatorAccount ? (operatorClinics.map(clinic => clinic.name).join(" · ") || "Todavía no tenés veterinarias asignadas.") : current.description}</p></div><button className="primary short" onClick={()=>openSection(primarySection)}><CirclePlus size={18}/>{primaryLabel}</button></div>
         {isOperator && <OperatorHome clinic={currentClinic} schedule={operatorSchedule} onClinicChange={changeOperatorClinic}
           onOpen={openOperatorAppointment} onOpenPet={openPatientRecord} />}
         <div className="action-grid">{menu.slice(1).map(item=>{const ItemIcon=item.icon;return <button className="action-card" key={item.id} onClick={()=>openSection(item.id)}><span className="action-icon"><ItemIcon size={24}/></span><h2>{item.label}</h2><p>{item.description}</p><span className="card-link">Abrir módulo <ArrowRight size={17}/></span></button>})}</div>
