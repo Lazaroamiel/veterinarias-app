@@ -586,3 +586,11 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
 .live-schedule .schedule-record-heading { flex-wrap:wrap; }
 .live-schedule .appointment-panel { min-width:0; }
 @media(max-width:560px){.live-turn-form input[type="datetime-local"]{max-width:100%;min-width:0}.live-agenda-toolbar>*{width:100%}.live-agenda-toolbar button{justify-content:center}.live-schedule .schedule-fields{grid-template-columns:minmax(0,1fr)}}
+
+/* M08: use the existing clinic palette, with room controls that fit mobile. */
+.meet-connection h2 { display:flex; align-items:center; gap:8px; }
+.meet-room { padding:12px; min-width:0; max-width:100%; }
+.meet-room .platform-inline-form { flex-wrap:wrap; min-width:0; }
+.meet-room .platform-inline-form label { min-width:0; flex:1 1 180px; }
+.meet-room input { width:100%; min-width:0; max-width:100%; }
+.schedule-actions a.primary, .schedule-actions a.secondary { text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:8px; }

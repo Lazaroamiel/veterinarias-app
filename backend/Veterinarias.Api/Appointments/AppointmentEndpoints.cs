@@ -1,4 +1,5 @@
 using Veterinarias.Api.Accounts;
+using Veterinarias.Api.Meet;
 
 namespace Veterinarias.Api.Appointments;
 
@@ -26,9 +27,12 @@ public static class AppointmentEndpoints
         schedule.MapPost("/slots/{slotId:guid}/reserve", (Guid clinicId, Guid slotId, ReservationInput input, HttpContext ctx, AccountGateway gateway) =>
             input.PetId is null ? Bad("Elegí una mascota vinculada.") :
             gateway.Call(ctx, "m07_reserve", new { p_clinic_id = clinicId, p_slot_id = slotId, p_pet_id = input.PetId }, "created"));
-        app.MapPost("/api/clinics/{clinicId:guid}/appointments/{appointmentId:guid}/{action}", (Guid clinicId, Guid appointmentId, string action, HttpContext ctx, AccountGateway gateway) =>
-            action is not ("confirm" or "cancel" or "complete" or "no-show") ? Bad("Acción inválida.") :
-            gateway.Call(ctx, "m07_transition", new { p_clinic_id = clinicId, p_appointment_id = appointmentId, p_action = action }, "object")).RequireAuthorization();
+        app.MapPost("/api/clinics/{clinicId:guid}/appointments/{appointmentId:guid}/{action}", async (Guid clinicId, Guid appointmentId, string action, HttpContext ctx, AccountGateway gateway, MeetGateway meet) =>
+        {
+            if (action is not ("confirm" or "cancel" or "complete" or "no-show")) return await Bad("Acción inválida.");
+            var changed = await gateway.Call(ctx, "m07_transition", new { p_clinic_id = clinicId, p_appointment_id = appointmentId, p_action = action }, "object");
+            return action == "confirm" ? await meet.AfterConfirm(ctx, clinicId, appointmentId, changed) : changed;
+        }).RequireAuthorization();
         app.MapGet("/api/appointments", (DateTimeOffset? from, DateTimeOffset? to, HttpContext ctx, AccountGateway gateway) =>
             ValidRange(from, to, TimeSpan.FromDays(32)) ?
             gateway.Call(ctx, "m07_my_appointments", new { p_from = from, p_to = to }, "array") : Bad("Rango de fecha inválido.")).RequireAuthorization();

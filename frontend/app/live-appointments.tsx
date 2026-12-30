@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { CalendarPlus, CalendarDays, Clock3 } from "lucide-react";
+import { CalendarPlus, CalendarDays, Clock3, Video } from "lucide-react";
 import { AppointmentCalendar, AppointmentDay } from "./appointment-calendar";
 import { platformRequest as request } from "../lib/platform-api";
 
@@ -9,7 +9,7 @@ type Clinic={clinicId:string;clinicName:string;role:string};
 type Provider={id:string;name:string};
 type Modality="in-person"|"virtual";
 type Status="pending"|"confirmed"|"cancelled"|"expired"|"completed"|"no_show";
-type Appointment={id:string;slotId:string;clinicId:string;clinicName:string;petId:string;petName:string;providerName:string;startsAt:string;endsAt:string;modality:Modality;status:Status;reviewUntil:string;clientName?:string};
+type Appointment={id:string;slotId:string;clinicId:string;clinicName:string;petId:string;petName:string;providerName:string;startsAt:string;endsAt:string;modality:Modality;status:Status;reviewUntil:string;clientName?:string;meetingUrl?:string|null};
 type Slot={id:string;providerId:string;providerName:string;startsAt:string;endsAt:string;modality:Modality;availability:"available"|"reserved"|"withdrawn"|"past"|"unavailable";appointment?:Appointment|null};
 type Pet={id:string;name:string;clinics:{clinicId:string;isAvailable:boolean}[]};
 const modes:Record<Modality,string>={"in-person":"Presencial",virtual:"Virtual"};
@@ -57,14 +57,28 @@ function ClinicPicker({clinics,selected,onChange,id}:{clinics:Clinic[];selected:
   return <div className="schedule-panel schedule-fields"><div><label htmlFor={id}>Veterinaria</label><select id={id} value={selected} onChange={e=>onChange(e.target.value)}>{clinics.map(c=><option value={c.clinicId} key={c.clinicId}>{c.clinicName}</option>)}</select></div></div>;
 }
 function Status({status}:{status:Status}){return <span className={"live-turn-tag live-turn-"+status}>{statuses[status]}</span>}
-function AppointmentCard({a,staff,busy,onAction}:{a:Appointment;staff:boolean;busy:boolean;onAction:(a:Appointment,action:string)=>void}){
+const validMeet=(url:unknown):url is string=>typeof url==="string"&&/^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(url);
+function MeetingLink({a,staff,busy,onMeeting,automatic}:{a:Appointment;staff:boolean;busy:boolean;onMeeting?:(a:Appointment,url?:string)=>void;automatic?:boolean}){
+  const [url,setUrl]=useState("");
+  if(a.status!=="confirmed"||a.modality!=="virtual"||Date.parse(a.endsAt)+30*60*1000<=Date.now())return null;
+  if(validMeet(a.meetingUrl))return <div className="schedule-actions"><a className="primary short" href={a.meetingUrl} target="_blank" rel="noopener noreferrer"><Video size={18}/> Ingresar a videollamada</a><span className="schedule-meta">El profesional admite a los participantes en Google Meet.</span></div>;
+  return staff?<section className="schedule-panel meet-room"><strong>Videollamada pendiente</strong>
+    {automatic&&<button className="secondary" type="button" disabled={busy} onClick={()=>onMeeting?.(a)}>Generar con Google Meet</button>}
+    <p className="schedule-meta">También podés crear una reunión nueva en <a href="https://meet.google.com/" target="_blank" rel="noopener noreferrer">Google Meet</a> y guardar su enlace. No reutilices una sala de otro turno.</p>
+    <form className="platform-inline-form" onSubmit={e=>{e.preventDefault();if(validMeet(url.trim()))onMeeting?.(a,url.trim())}}>
+      <label htmlFor={"meet-"+a.id}>Enlace de Google Meet<input id={"meet-"+a.id} type="url" placeholder="https://meet.google.com/abc-defg-hij" value={url} onChange={e=>setUrl(e.target.value)} required maxLength={80}/></label>
+      <button type="submit" className="primary short" disabled={busy||!validMeet(url.trim())}>Guardar enlace</button>
+    </form>
+  </section>:<p className="schedule-meta">La veterinaria aún no publicó el enlace de videollamada.</p>;
+}
+function AppointmentCard({a,staff,busy,onAction,onMeeting,automatic}:{a:Appointment;staff:boolean;busy:boolean;onAction:(a:Appointment,action:string)=>void;onMeeting?:(a:Appointment,url?:string)=>void;automatic?:boolean}){
   const future=Date.parse(a.startsAt)>Date.now();
   return <article className="schedule-record live-turn-card">
     <div className="schedule-record-heading"><h3>{a.petName}</h3><Status status={a.status}/></div>
     <p><Clock3 size={15}/> {dateTime(a.startsAt)} – {time(a.endsAt)}</p>
     <p>{a.providerName} · {modes[a.modality]}</p><p className="schedule-meta">{staff?a.clientName:a.clinicName}</p>
     {a.status==="pending"&&<p className="schedule-meta">Confirmación hasta {dateTime(a.reviewUntil)}</p>}
-    {a.status==="confirmed"&&a.modality==="virtual"&&!staff&&<p className="schedule-meta">El enlace de videollamada aún no está disponible.</p>}
+    <MeetingLink a={a} staff={staff} busy={busy} onMeeting={onMeeting} automatic={automatic}/>
     <div className="schedule-actions">
       {staff&&a.status==="pending"&&future&&<button type="button" className="primary short" disabled={busy} onClick={()=>onAction(a,"confirm")}>Confirmar turno</button>}
       {active(a.status)&&(staff||future)&&<button type="button" className="secondary record-danger" disabled={busy} onClick={()=>{if(window.confirm("¿Cancelar este turno?"))onAction(a,"cancel")}}>Cancelar turno</button>}
@@ -93,23 +107,58 @@ function AvailabilityForm({providers,date,busy,onPublish,onCancel}:{providers:Pr
     </>} <button type="button" className="secondary" disabled={busy} onClick={onCancel}>Cerrar</button>
   </form>;
 }
-export function StaffAgenda({token,clinics}:{token:string;clinics:Clinic[]}){
-  const [cid,setCid]=useState(clinics[0]?.clinicId??"");
+type MeetConnection={connected:boolean;automatic:boolean;origin:string|null};
+const connectionPath=(cid:string)=>"/api/clinics/"+cid+"/meet/connection";
+function MeetConnectionPanel({token,clinicId,data,onRefresh}:{token:string;clinicId:string;data:MeetConnection|null;onRefresh:()=>void}){
+  const [busy,setBusy]=useState(false),[error,setError]=useState("");
+  async function connect(){
+    setBusy(true);setError("");
+    try{
+      const r=await request<{url:string;state:string}>(token,connectionPath(clinicId)+"/start","POST");
+      const target=new URL(r.url);
+      if(target.origin!=="https://accounts.google.com"||target.pathname!=="/o/oauth2/v2/auth")throw new Error("No pudimos iniciar la conexión.");
+      sessionStorage.setItem("vet-meet-pending",JSON.stringify({clinicId,state:r.state}));
+      window.location.assign(target.href);
+    }catch(e){setError(errorText(e));setBusy(false)}
+  }
+  async function disconnect(){
+    if(!window.confirm("¿Desconectar Google Meet en esta veterinaria? Los enlaces existentes no se eliminan."))return;
+    setBusy(true);setError("");
+    try{await request(token,connectionPath(clinicId),"DELETE");onRefresh()}catch(e){setError(errorText(e))}finally{setBusy(false)}
+  }
+  if(!data)return null;
+  const canonical=data.origin===window.location.origin;
+  return <section className="schedule-panel meet-connection">
+    <h2><Video size={19}/> Google Meet</h2>
+    {!data.automatic?<p className="schedule-meta">La generación automática aún no está habilitada por la plataforma. Podés guardar enlaces manualmente.</p>:<>
+      <p className="schedule-meta">{data.connected?"Tu cuenta Google está vinculada a esta veterinaria.":"Vinculá tu cuenta Google para generar salas al confirmar un turno virtual."}</p>
+      <div className="schedule-actions">{canonical?<button className="secondary" disabled={busy} onClick={connect}>{data.connected?"Volver a conectar Google":"Conectar Google Meet"}</button>:data.origin&&<a className="secondary" href={data.origin} target="_blank" rel="noopener noreferrer">Configurar en el portal principal</a>}
+      {data.connected&&<button className="secondary" disabled={busy} onClick={disconnect}>Desconectar</button>}</div>
+    </>}
+    {error&&<p role="alert" className="error">{error}</p>}
+  </section>;
+}
+export function StaffAgenda({token,clinics,initialClinicId}:{token:string;clinics:Clinic[];initialClinicId?:string}){
+  const [cid,setCid]=useState(initialClinicId||clinics[0]?.clinicId||"");
   const current=clinics.find(c=>c.clinicId===cid)??clinics[0];
   return <>
     <div className="intro"><div><h1>Agenda</h1><p>Publicá horarios, confirmá solicitudes y gestioná los turnos de tu clínica.</p></div></div>
-    {current?<><ClinicPicker clinics={clinics} selected={current.clinicId} onChange={setCid} id="agenda-clinic"/><StaffCalendar key={current.clinicId} token={token} clinicId={current.clinicId}/></>:<p className="notice">No tenés veterinarias asignadas.</p>}
+    {current?<><ClinicPicker clinics={clinics} selected={current.clinicId} onChange={setCid} id="agenda-clinic"/><StaffCalendar key={current.clinicId} token={token} clinicId={current.clinicId} providerRole={["owner","veterinarian"].includes(current.role)}/></>:<p className="notice">No tenés veterinarias asignadas.</p>}
   </>;
 }
-function StaffCalendar({token,clinicId}:{token:string;clinicId:string}){
+function StaffCalendar({token,clinicId,providerRole}:{token:string;clinicId:string;providerRole:boolean}){
   const [date,setDate]=useState(()=>new Date()),[provider,setProvider]=useState(""),[showForm,setShowForm]=useState(false);
   const m=useMutations(token);
   const providers=useRemote<Provider[]>(token,schedule(clinicId)+"/providers",m.version);
   const selectedProvider=providers.data?.some(p=>p.id===provider)?provider:"";
   const slots=useRemote<Slot[]>(token,schedule(clinicId)+"/slots?"+range(date)+(selectedProvider?"&providerId="+encodeURIComponent(selectedProvider):""),m.version);
   const rows=slots.data??[];
+  const connection=useRemote<MeetConnection>(token,providerRole?connectionPath(clinicId):null,m.version);
+  const integration=useRemote<{automatic:boolean}>(token,"/api/meet/status",m.version);
+  const onMeeting=(a:Appointment,url?:string)=>void m.mutate(transition(a,"meeting")+(url?"":"/generate"),url?"PUT":"POST",url?{url}:undefined,"Enlace de videollamada guardado.");
   const onAction=(a:Appointment,action:string)=>void m.mutate(transition(a,action),"POST",undefined,({confirm:"Turno confirmado.",cancel:"Turno cancelado.",complete:"Atención registrada.", "no-show":"Ausencia registrada."} as Record<string,string>)[action]);
   return <div className="live-schedule">
+    {providerRole&&<MeetConnectionPanel token={token} clinicId={clinicId} data={connection.data} onRefresh={m.refresh}/>}
     <div className="schedule-panel live-agenda-toolbar"><button type="button" className="primary short" disabled={m.busy||providers.loading} onClick={()=>setShowForm(v=>!v)}><CalendarPlus size={18}/> Publicar disponibilidad</button>
       <div className="schedule-fields"><label htmlFor="agenda-professional">Profesional</label><select id="agenda-professional" value={selectedProvider} onChange={e=>setProvider(e.target.value)}><option value="">Todos</option>{providers.data?.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
       <button type="button" className="secondary" disabled={m.busy} onClick={m.refresh}>Actualizar agenda</button></div>
@@ -122,7 +171,7 @@ function StaffCalendar({token,clinicId}:{token:string;clinicId:string}){
         <div className="schedule-stack">{rows.map(s=><article className="schedule-record" key={s.id}>
           <div className="schedule-record-heading"><h3>{time(s.startsAt)} – {time(s.endsAt)}</h3><span className={"live-turn-tag "+(s.availability==="available"?"live-turn-confirmed":"")}>{slotLabels[s.availability]}</span></div>
           <p className="schedule-meta">{s.providerName} · {modes[s.modality]}</p>
-          {s.appointment&&<AppointmentCard a={s.appointment} staff busy={m.busy} onAction={onAction}/>}
+          {s.appointment&&<AppointmentCard a={s.appointment} staff busy={m.busy} onAction={onAction} onMeeting={onMeeting} automatic={integration.data?.automatic===true}/>}
           {["available","unavailable"].includes(s.availability)&&Date.parse(s.startsAt)>Date.now()&&<button className="secondary" type="button" disabled={m.busy} onClick={()=>{if(window.confirm("¿Retirar este horario de la agenda?"))void m.mutate(schedule(clinicId)+"/slots/"+s.id,"DELETE",undefined,"Horario retirado.")}}>Retirar horario</button>}
         </article>)}</div>
       </AppointmentDay>
@@ -130,13 +179,13 @@ function StaffCalendar({token,clinicId}:{token:string;clinicId:string}){
   </div>;
 }
 
-export function FamilyAppointments({token,clinics,onPets}:{token:string;clinics:Clinic[];onPets:()=>void}){
+export function FamilyAppointments({token,clinics,onPets,virtualOnly=false}:{token:string;clinics:Clinic[];onPets:()=>void;virtualOnly?:boolean}){
   const [booking,setBooking]=useState(false),[date,setDate]=useState(()=>new Date());
   const m=useMutations(token);
   const mine=useRemote<Appointment[]>(token,"/api/appointments?"+range(date,true),m.version);
-  const rows=mine.data??[], selected=rows.filter(a=>dateOf(a.startsAt)===dayKey(date)), other=rows.filter(a=>dateOf(a.startsAt)!==dayKey(date));
+  const rows=(mine.data??[]).filter(a=>!virtualOnly||a.modality==="virtual"), selected=rows.filter(a=>dateOf(a.startsAt)===dayKey(date)), other=rows.filter(a=>dateOf(a.startsAt)!==dayKey(date));
   return <>
-    <div className="intro"><div><h1>Mis turnos</h1><p>Elegí un horario para tu mascota y consultá el estado de tus solicitudes.</p></div><button type="button" className="primary short" onClick={()=>setBooking(v=>!v)}><CalendarPlus size={18}/> {booking?"Ver mis turnos":"Solicitar turno"}</button></div>
+    <div className="intro"><div><h1>{virtualOnly?"Consultas virtuales":"Mis turnos"}</h1><p>{virtualOnly?"Consultá tus videollamadas y accedé a los enlaces confirmados.":"Elegí un horario para tu mascota y consultá el estado de tus solicitudes."}</p></div>{!virtualOnly&&<button type="button" className="primary short" onClick={()=>setBooking(v=>!v)}><CalendarPlus size={18}/> {booking?"Ver mis turnos":"Solicitar turno"}</button>}</div>
     {booking?<Booking token={token} clinics={clinics} onPets={onPets} onBooked={(a)=>{setDate(new Date(a.startsAt));setBooking(false);m.refresh()}}/>:<>
       <Feedback loading={mine.loading} error={m.error||mine.error} notice={m.notice} refresh={m.refresh}/>
       <div className="appointments-layout">

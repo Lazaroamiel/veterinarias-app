@@ -57,6 +57,8 @@ class Handler(SimpleHTTPRequestHandler):
    return self.result(staff_slots)
   if path==f'/api/clinics/{CID}/schedule/slots':
    return self.result([slot(slot_id)] if not any(a['status']=='pending' for a in family_appointments) else [])
+  if path=='/api/meet/status': return self.result({"automatic":False})
+  if path==f'/api/clinics/{STAFF_CID}/meet/connection': return self.result({"connected":False,"automatic":False,"origin":None})
   if path=='/api/appointments':
    return self.result(family_appointments)
   if path.startswith('/api/'): return self.result({},404)
@@ -84,7 +86,7 @@ class Handler(SimpleHTTPRequestHandler):
    assert data=={'petId':PET_ID}
    a=appointment(app_id,CID,slot_id,pets[0]['name']);family_appointments.append(a);return self.result(a,201)
   if self.path==f'/api/clinics/{CID}/appointments/{app_id}/cancel':
-   family_appointments[0]['status']='cancelled';return self.result(family_appointments[0])
+   family_appointments[0].update(status='cancelled',meetingUrl=None);return self.result(family_appointments[0])
   if self.path=='/api/pets':
    assert data['name']=='Luna' and data['preexistingConditions'] is False
    pets.append({'id':PET_ID,**data,'clinics':[]}); return self.result(pets[0],201)
@@ -92,6 +94,9 @@ class Handler(SimpleHTTPRequestHandler):
  def do_PUT(self):
   assert self.headers['Authorization']=='Bearer '+TOKEN
   data=self.body();calls.append(('PUT',self.path))
+  if self.path==f'/api/clinics/{STAFF_CID}/appointments/{staff_app_id}/meeting':
+   assert data=={'url':'https://meet.google.com/abc-defg-hij'}
+   staff_slots[0]['appointment']['meetingUrl']=data['url'];return self.result(staff_slots[0]['appointment'])
   if self.path==f'/api/pets/{PET_ID}':
    pets[0].update(data);return self.result(pets[0])
   if self.path==f'/api/pets/{PET_ID}/clinics/{CID}':
@@ -140,6 +145,12 @@ try:
   expect(page.get_by_role('button',name='Confirmar turno')).to_be_visible()
   page.get_by_role('button',name='Confirmar turno').click()
   expect(page.get_by_text('Confirmado',exact=True)).to_be_visible()
+  expect(page.get_by_text('Videollamada pendiente')).to_be_visible()
+  page.get_by_label('Enlace de Google Meet').fill('https://meet.google.com.evil.invalid/abc-defg-hij')
+  expect(page.get_by_role('button',name='Guardar enlace')).to_be_disabled()
+  page.get_by_label('Enlace de Google Meet').fill('https://meet.google.com/abc-defg-hij')
+  page.get_by_role('button',name='Guardar enlace').click()
+  expect(page.get_by_role('link',name='Ingresar a videollamada')).to_have_attribute('href','https://meet.google.com/abc-defg-hij')
   page.set_viewport_size({'width':390,'height':844})
   assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Staff agenda mobile overflow'
   page.set_viewport_size({'width':1440,'height':900})
@@ -164,8 +175,15 @@ try:
   assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Booking mobile overflow'
   page.get_by_role('button',name='Confirmar solicitud').click()
   expect(page.get_by_text('Pendiente de confirmación',exact=True)).to_be_visible()
+  expect(page.get_by_role('link',name='Ingresar a videollamada')).to_have_count(0)
+  family_appointments[0].update(status='confirmed',meetingUrl='https://meet.google.com/xyz-abcd-efg')
+  page.get_by_role('navigation').get_by_role('button',name='Consultas',exact=True).click()
+  expect(page.get_by_role('heading',name='Consultas virtuales')).to_be_visible()
+  page.get_by_role('button',name=__import__('re').compile('Luna.*Confirmado')).click()
+  expect(page.get_by_role('link',name='Ingresar a videollamada')).to_have_attribute('href','https://meet.google.com/xyz-abcd-efg')
   page.get_by_role('button',name='Cancelar turno').click()
   expect(page.get_by_text('Cancelado',exact=True)).to_be_visible()
+  expect(page.get_by_role('link',name='Ingresar a videollamada')).to_have_count(0)
   page.set_viewport_size({'width':1440,'height':900})
   page.get_by_role('navigation').get_by_role('button',name='Mis mascotas').click()
   page.get_by_role('button',name='Editar').click();page.get_by_label('Nombre',exact=True).fill('Luna QA');page.get_by_role('button',name='Guardar mascota').click()
@@ -178,6 +196,6 @@ try:
   page.get_by_role('button',name='Archivar').click();expect(page.get_by_text('Todavía no hay mascotas cargadas')).to_be_visible()
   assert not errors,errors
   assert ('PUT',f'/api/pets/{PET_ID}/clinics/{CID}') in calls and ('DELETE',f'/api/pets/{PET_ID}') in calls
-  print('PASS: M05/M06 and M07 staff publishing/confirmation, family booking/cancellation and mobile (mock API).')
+  print('PASS: M05/M06/M07 and M08 manual Meet, link privacy, consultation history and mobile (mock API).')
   browser.close()
 finally: srv.shutdown()
