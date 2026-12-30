@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Veterinarias.Api.Auth;
 using Veterinarias.Api.Clinics;
 using Veterinarias.Api.Branding;
+using Veterinarias.Api.Accounts;
 
 var builder = WebApplication.CreateBuilder(args);
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
@@ -12,6 +13,7 @@ builder.Services.AddHttpClient("supabase", client => client.Timeout = TimeSpan.F
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<ClinicGateway>();
 builder.Services.AddScoped<BrandingGateway>();
+builder.Services.AddScoped<AccountGateway>();
 builder.Services.AddAuthentication("Supabase")
     .AddScheme<AuthenticationSchemeOptions, SupabaseAuthenticationHandler>("Supabase", _ => {});
 builder.Services.AddAuthorizationBuilder()
@@ -54,4 +56,5 @@ app.MapGet("/api/client/access", () => Results.Ok(new { allowed = true })).Requi
 app.MapGet("/api/superadmin/access", () => Results.Ok(new { allowed = true })).RequireAuthorization(Roles.SuperAdmin);
 app.MapClinicEndpoints();
 app.MapBrandingEndpoints();
+app.MapAccountEndpoints();
 app.Run();
