@@ -1,5 +1,6 @@
 """M05 browser smoke, mocked API only: no production mutations."""
 import base64,json,pathlib,shutil,threading,time
+from datetime import datetime,timezone,timedelta
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright,expect
@@ -13,6 +14,18 @@ def b64(o): return base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rst
 TOKEN=b64({'alg':'HS256','typ':'JWT'})+'.'+b64({'sub':UID,'exp':int(time.time())+3600,'role':'authenticated','aud':'authenticated'})+'.test'
 USER={'id':UID,'email':'family@example.invalid','aud':'authenticated','role':'authenticated','app_metadata':{},'user_metadata':{},'created_at':'2026-12-30T00:00:00Z'}
 pets=[]; records=[]; calls=[]; accepted=False
+provider='40000000-0000-0000-0000-000000000001'
+slot_id='60000000-0000-0000-0000-000000000001'
+staff_slot_id='60000000-0000-0000-0000-000000000002'
+app_id='70000000-0000-0000-0000-000000000001'
+staff_app_id='70000000-0000-0000-0000-000000000002'
+future=(datetime.now(timezone.utc)+timedelta(days=2)).replace(hour=12,minute=0,second=0,microsecond=0)
+future_end=future+timedelta(minutes=30)
+def slot(sid):
+ return {'id':sid,'providerId':provider,'providerName':'Vet QA','startsAt':future.isoformat(),'endsAt':future_end.isoformat(),'modality':'virtual','availability':'available'}
+def appointment(aid,cid,sl,pet):
+ return {'id':aid,'slotId':sl,'clinicId':cid,'clinicName':'Clínica familiar' if cid==CID else 'Clínica laboral','petId':PET_ID,'petName':pet,'providerName':'Vet QA','startsAt':future.isoformat(),'endsAt':future_end.isoformat(),'modality':'virtual','status':'pending','reviewUntil':(datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()}
+family_appointments=[]; staff_slots=[]
 class Handler(SimpleHTTPRequestHandler):
  def __init__(self,*a,**kw): super().__init__(*a,directory=str(ROOT),**kw)
  def log_message(self,*a): pass
@@ -38,6 +51,14 @@ class Handler(SimpleHTTPRequestHandler):
    return self.result({'items':records,'total':len(records),'limit':20,'offset':0})
   if path==f'/api/pets/{PET_ID}/history':
    return self.result({'items':[{k:v for k,v in r.items() if k not in ('internalNote','authorId')} for r in records],'total':len(records),'limit':20,'offset':0})
+  if path==f'/api/clinics/{STAFF_CID}/schedule/providers':
+   return self.result([{'id':provider,'name':'Vet QA'}])
+  if path==f'/api/clinics/{STAFF_CID}/schedule/slots':
+   return self.result(staff_slots)
+  if path==f'/api/clinics/{CID}/schedule/slots':
+   return self.result([slot(slot_id)] if not any(a['status']=='pending' for a in family_appointments) else [])
+  if path=='/api/appointments':
+   return self.result(family_appointments)
   if path.startswith('/api/'): return self.result({},404)
   return super().do_GET()
  def body(self): return json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or '{}')
@@ -52,6 +73,18 @@ class Handler(SimpleHTTPRequestHandler):
    assert accepted and data['kind']=='vaccination' and data['title']=='Vacuna QA' and data['familySummary']=='Indicaciones QA' and data['internalNote']=='Nota privada QA'
    r={'id':'50000000-0000-0000-0000-000000000001','clinicName':'Clínica laboral','authorName':'Profesional QA','createdAt':'2026-12-30T00:00:00Z',**data}
    records.append(r);return self.result(r,201)
+  if self.path==f'/api/clinics/{STAFF_CID}/schedule/slots':
+   assert accepted and data['providerId']==provider and data['count']==2 and data['modality']=='virtual'
+   a=appointment(staff_app_id,STAFF_CID,staff_slot_id,'Toby')
+   staff_slots.append({**slot(staff_slot_id),'availability':'reserved','appointment':{**a,'clientName':'Familia QA'}})
+   return self.result({'count':2},201)
+  if self.path==f'/api/clinics/{STAFF_CID}/appointments/{staff_app_id}/confirm':
+   staff_slots[0]['appointment']['status']='confirmed';return self.result(staff_slots[0]['appointment'])
+  if self.path==f'/api/clinics/{CID}/schedule/slots/{slot_id}/reserve':
+   assert data=={'petId':PET_ID}
+   a=appointment(app_id,CID,slot_id,pets[0]['name']);family_appointments.append(a);return self.result(a,201)
+  if self.path==f'/api/clinics/{CID}/appointments/{app_id}/cancel':
+   family_appointments[0]['status']='cancelled';return self.result(family_appointments[0])
   if self.path=='/api/pets':
    assert data['name']=='Luna' and data['preexistingConditions'] is False
    pets.append({'id':PET_ID,**data,'clinics':[]}); return self.result(pets[0],201)
@@ -96,6 +129,20 @@ try:
   page.set_viewport_size({'width':390,'height':844})
   assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Clinical mobile overflow'
   page.set_viewport_size({'width':1440,'height':900})
+  page.get_by_role('navigation').get_by_role('button',name='Agenda',exact=True).click()
+  expect(page.get_by_role('button',name='Publicar disponibilidad')).to_be_enabled()
+  page.get_by_role('button',name='Publicar disponibilidad').click()
+  page.get_by_label('Modalidad',exact=True).select_option('virtual')
+  page.get_by_label('Fecha y hora de inicio').fill(future.strftime('%Y-%m-%dT%H:%M'))
+  page.get_by_label('Cantidad de horarios consecutivos').fill('2')
+  page.get_by_role('button',name='Publicar horarios').click()
+  expect(page.get_by_text('Horarios publicados.')).to_be_visible()
+  expect(page.get_by_role('button',name='Confirmar turno')).to_be_visible()
+  page.get_by_role('button',name='Confirmar turno').click()
+  expect(page.get_by_text('Confirmado',exact=True)).to_be_visible()
+  page.set_viewport_size({'width':390,'height':844})
+  assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Staff agenda mobile overflow'
+  page.set_viewport_size({'width':1440,'height':900})
   page.get_by_role('navigation').get_by_role('button',name='Mis mascotas').click()
   page.get_by_role('button',name='Agregar mascota').click()
   page.get_by_label('Nombre',exact=True).fill('Luna');page.get_by_label('Especie').fill('Perro');page.get_by_label('Edad',exact=True).fill('4')
@@ -109,6 +156,18 @@ try:
   page.get_by_role('button',name='Cerrar historia').click()
   page.get_by_label('Compartir con una veterinaria').select_option(CID);page.get_by_role('button',name='Compartir ficha').click()
   expect(page.get_by_role('button',name='Desvincular')).to_be_visible()
+  page.get_by_role('navigation').get_by_role('button',name='Mis turnos',exact=True).click()
+  page.get_by_role('button',name='Solicitar turno').click()
+  expect(page.get_by_role('radio',name=__import__('re').compile('Vet QA'))).to_be_visible()
+  page.get_by_role('radio',name=__import__('re').compile('Vet QA')).check()
+  page.set_viewport_size({'width':390,'height':844})
+  assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Booking mobile overflow'
+  page.get_by_role('button',name='Confirmar solicitud').click()
+  expect(page.get_by_text('Pendiente de confirmación',exact=True)).to_be_visible()
+  page.get_by_role('button',name='Cancelar turno').click()
+  expect(page.get_by_text('Cancelado',exact=True)).to_be_visible()
+  page.set_viewport_size({'width':1440,'height':900})
+  page.get_by_role('navigation').get_by_role('button',name='Mis mascotas').click()
   page.get_by_role('button',name='Editar').click();page.get_by_label('Nombre',exact=True).fill('Luna QA');page.get_by_role('button',name='Guardar mascota').click()
   expect(page.get_by_role('heading',name='Luna QA')).to_be_visible()
   page.reload();page.get_by_role('navigation').get_by_role('button',name='Mis mascotas').click()
@@ -119,6 +178,6 @@ try:
   page.get_by_role('button',name='Archivar').click();expect(page.get_by_text('Todavía no hay mascotas cargadas')).to_be_visible()
   assert not errors,errors
   assert ('PUT',f'/api/pets/{PET_ID}/clinics/{CID}') in calls and ('DELETE',f'/api/pets/{PET_ID}') in calls
-  print('PASS: M05 + M06 clinical registration, family-only summaries, persistence and mobile layout (mock API).')
+  print('PASS: M05/M06 and M07 staff publishing/confirmation, family booking/cancellation and mobile (mock API).')
   browser.close()
 finally: srv.shutdown()

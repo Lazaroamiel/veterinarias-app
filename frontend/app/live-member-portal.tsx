@@ -5,6 +5,7 @@ import { ArrowRight, CalendarDays, CirclePlus, Home, LogOut, PawPrint, Stethosco
 import { platformRequest as request } from "../lib/platform-api";
 import type { Profile } from "../lib/session";
 import { ClinicalHistory } from "./clinical-history";
+import { FamilyAppointments, StaffAgenda } from "./live-appointments";
 
 type Membership = { clinicId: string; clinicName: string; role: "client"|"owner"|"manager"|"veterinarian"|"receptionist"|"operator" };
 type Invitation = { id: string; clinicId: string; clinicName: string; role: Membership["role"]; expiresAt: string };
@@ -44,7 +45,7 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
   const memberClinics=context?.memberships.filter(x=>x.role==="client")??[];
   const selected=staff.find(x=>x.clinicId===clinicId)??staff[0];
   const menu=[{id:"home",label:"Inicio",icon:Home},{id:"pets",label:"Mis mascotas",icon:PawPrint},
-    ...(staff.length?[{id:"patients",label:"Pacientes",icon:Stethoscope}]:[]),
+    ...(staff.length?[{id:"patients",label:"Pacientes",icon:Stethoscope},{id:"agenda",label:"Agenda",icon:CalendarDays}]:[]),
     {id:"appointments",label:"Mis turnos",icon:CalendarDays},{id:"consultations",label:"Consultas",icon:Video}];
   const current=menu.find(x=>x.id===section)??menu[0];
   const role=staff.length?"Personal veterinario":"Paciente";
@@ -72,7 +73,7 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
         <div className="intro"><div><h1>Pacientes</h1><p>Mascotas compartidas con tu veterinaria.</p></div></div>
         <div className="schedule-panel schedule-fields"><label htmlFor="m05-clinic">Veterinaria</label><select id="m05-clinic" value={selected.clinicId} onChange={e=>setClinicId(e.target.value)}>{staff.map(m=><option key={m.clinicId} value={m.clinicId}>{m.clinicName} · {labels[m.role]}</option>)}</select></div>
         <ClinicPatients key={selected.clinicId} token={token} clinicId={selected.clinicId} clinical={["owner","veterinarian"].includes(selected.role)}/>
-      </>:<><div className="intro"><h1>{current.label}</h1></div><p className="notice">Este módulo aún no está conectado.</p></>}
+      </>:current.id==="appointments"?<FamilyAppointments token={token} clinics={memberClinics} onPets={()=>setSection("pets")}/>:current.id==="agenda"?<StaffAgenda token={token} clinics={staff}/>:<><div className="intro"><h1>{current.label}</h1></div><p className="notice">Este módulo aún no está conectado.</p></>}
       </>}
       </main></div>
   </div>;
