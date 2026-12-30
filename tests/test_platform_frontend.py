@@ -1,5 +1,5 @@
 """Browser smoke test with a local fake API; never contacts Supabase or Render."""
-import json, pathlib, threading, time, base64
+import json, pathlib, threading, time, base64, shutil
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse,parse_qs
 from playwright.sync_api import sync_playwright,expect
@@ -40,7 +40,7 @@ class Handler(SimpleHTTPRequestHandler):
   return self.result(state)
 srv=ThreadingHTTPServer(('127.0.0.1',0),Handler);base='http://127.0.0.1:'+str(srv.server_address[1]);threading.Thread(target=srv.serve_forever,daemon=True).start()
 with sync_playwright() as pw:
- browser=pw.chromium.launch()
+ browser=pw.chromium.launch(executable_path=shutil.which('google-chrome'))
  page=browser.new_page(viewport={'width':1440,'height':900}); errors=[];page.on('pageerror',lambda err:errors.append(str(err)))
  page.goto(base);page.get_by_label('Correo electrónico',exact=True).fill(USER['email']);page.get_by_label('Contraseña',exact=True).fill('fake-password');page.get_by_role('button',name='Iniciar sesión').click()
  expect(page.get_by_role('heading',name='Tu plataforma')).to_be_visible(timeout=15000)
