@@ -18,7 +18,7 @@ begin
     select x,'authenticated','authenticated',x::text||'@example.invalid',case when x=unverified then null else now() end,
     case when x=platform then '{"role":"superadmin"}'::jsonb else '{}'::jsonb end,'{}'::jsonb,now(),now()
     from unnest(array[family,outsider,vet,owner2,reception,manager,platform,unverified]) x;
-  insert into public.profiles(id,full_name) values(family,'Familia QA'),(vet,'Profesional QA'),(owner2,'Responsable QA') on conflict do nothing;
+  insert into public.profiles(id,full_name) values(family,'Familia QA'),(vet,'Profesional QA'),(owner2,'Responsable QA'),(reception,'Recepción QA'),(manager,'Gerencia QA'),(unverified,'Sin verificar QA') on conflict do nothing;
   insert into public.clinics(name,address,phone) values('M06 QA A','QA','123') returning id into c1;
   insert into public.clinics(name,address,phone) values('M06 QA B','QA','456') returning id into c2;
   insert into public.clinic_memberships(clinic_id,user_id,role) values(c1,family,'client'),(c2,family,'client'),
