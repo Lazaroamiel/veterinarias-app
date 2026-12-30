@@ -5,6 +5,7 @@ using Veterinarias.Api.Clinics;
 using Veterinarias.Api.Branding;
 using Veterinarias.Api.Accounts;
 using Veterinarias.Api.Platform;
+using Veterinarias.Api.Pets;
 
 var builder = WebApplication.CreateBuilder(args);
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
@@ -59,4 +60,5 @@ app.MapClinicEndpoints();
 app.MapBrandingEndpoints();
 app.MapAccountEndpoints();
 app.MapPlatformEndpoints();
+app.MapPetEndpoints();
 app.Run();
