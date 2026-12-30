@@ -8,6 +8,7 @@ using Veterinarias.Api.Platform;
 using Veterinarias.Api.Pets;
 using Veterinarias.Api.Clinical;
 using Veterinarias.Api.Appointments;
+using Veterinarias.Api.Meet;
 
 var builder = WebApplication.CreateBuilder(args);
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
@@ -18,6 +19,9 @@ builder.Services.AddHttpClient("supabase", client => client.Timeout = TimeSpan.F
 builder.Services.AddScoped<ClinicGateway>();
 builder.Services.AddScoped<BrandingGateway>();
 builder.Services.AddScoped<AccountGateway>();
+builder.Services.AddHttpClient("google-meet", client => client.Timeout = TimeSpan.FromSeconds(8))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddScoped<MeetGateway>();
 builder.Services.AddAuthentication("Supabase")
     .AddScheme<AuthenticationSchemeOptions, SupabaseAuthenticationHandler>("Supabase", _ => {});
 builder.Services.AddAuthorizationBuilder()
@@ -65,4 +69,5 @@ app.MapPlatformEndpoints();
 app.MapPetEndpoints();
 app.MapClinicalEndpoints();
 app.MapAppointmentEndpoints();
+app.MapMeetEndpoints();
 app.Run();

@@ -41,6 +41,22 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
       .then(x=>{if(!abort.signal.aborted)setBranding(x)}).catch(()=>{if(!abort.signal.aborted)setBranding(null)});
     return()=>abort.abort();
   },[token,version]);
+  // Complete Google authorization only in the same signed-in tab that initiated it.
+  useEffect(()=>{
+    if(!context)return;
+    const hash=new URLSearchParams(window.location.hash.slice(1));
+    if(!hash.has("meet_code")&&!hash.has("meet_error"))return;
+    window.history.replaceState({}, "", window.location.pathname+window.location.search);
+    const raw=sessionStorage.getItem("vet-meet-pending");sessionStorage.removeItem("vet-meet-pending");
+    try{
+      const pending=JSON.parse(raw??"null") as {clinicId:string;state:string}|null;
+      if(!pending||hash.has("meet_error")||hash.get("meet_state")!==pending.state||!hash.get("meet_code")||
+        !context.memberships.some(m=>m.clinicId===pending.clinicId&&["owner","veterinarian"].includes(m.role)))throw new Error("No se completó la conexión de Google. Volvé a intentarlo.");
+      setClinicId(pending.clinicId);setSection("agenda");setBusy(true);
+      request(token,"/api/clinics/"+pending.clinicId+"/meet/connection/finish","POST",{code:hash.get("meet_code"),state:pending.state})
+        .then(()=>setNotice("Google Meet conectado a tu veterinaria.")).catch(e=>setError(message(e))).finally(()=>setBusy(false));
+    }catch(e){setError(message(e))}
+  },[context,token]);
   const staff=context?.memberships.filter(x=>x.role!=="client")??[];
   const memberClinics=context?.memberships.filter(x=>x.role==="client")??[];
   const selected=staff.find(x=>x.clinicId===clinicId)??staff[0];
@@ -73,7 +89,7 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
         <div className="intro"><div><h1>Pacientes</h1><p>Mascotas compartidas con tu veterinaria.</p></div></div>
         <div className="schedule-panel schedule-fields"><label htmlFor="m05-clinic">Veterinaria</label><select id="m05-clinic" value={selected.clinicId} onChange={e=>setClinicId(e.target.value)}>{staff.map(m=><option key={m.clinicId} value={m.clinicId}>{m.clinicName} · {labels[m.role]}</option>)}</select></div>
         <ClinicPatients key={selected.clinicId} token={token} clinicId={selected.clinicId} clinical={["owner","veterinarian"].includes(selected.role)}/>
-      </>:current.id==="appointments"?<FamilyAppointments token={token} clinics={memberClinics} onPets={()=>setSection("pets")}/>:current.id==="agenda"?<StaffAgenda token={token} clinics={staff}/>:<><div className="intro"><h1>{current.label}</h1></div><p className="notice">Este módulo aún no está conectado.</p></>}
+      </>:current.id==="appointments"?<FamilyAppointments key="all" token={token} clinics={memberClinics} onPets={()=>setSection("pets")}/>:current.id==="agenda"?<StaffAgenda token={token} clinics={staff} initialClinicId={clinicId}/>:current.id==="consultations"?<FamilyAppointments key="virtual" token={token} clinics={memberClinics} onPets={()=>setSection("pets")} virtualOnly/>:<><div className="intro"><h1>{current.label}</h1></div><p className="notice">Este módulo aún no está conectado.</p></>}
       </>}
       </main></div>
   </div>;
