@@ -1,4 +1,4 @@
-"""Offline integration: test-only OAuth, preferences and signed webhook with fake providers."""
+"""Offline integration: test-only OAuth, orders and signed webhook with fake providers."""
 import base64, hashlib, hmac, json, os, time, threading, urllib.request, urllib.error
 from datetime import datetime, timezone, timedelta
 from http.server import ThreadingHTTPServer
@@ -15,11 +15,12 @@ HOST='veterinarias-app.onrender.com'
 PORTAL='/v/test-clinic-abcdef123456'
 SECRET='fake-webhook-signature-for-tests-only'
 PROOF='x'*48
-CHECKOUT='https://www.mercadopago.com/mla/checkout/start?pref_id=test'
+MP_ORDER='ORDTST01KS5AJ6HTK2HRQ3XJ3C2JCKP9'
+CHECKOUT='https://www.mercadopago.com.ar/checkout/v1/redirect?order_id='+MP_ORDER
 ACCESS='mock-test-access-token'
 class Provider(FakeSupabase):
     sealed=None
-    pref_calls=0
+    order_calls=0
     record_calls=0
     live=False
     payment_live=False
@@ -27,11 +28,12 @@ class Provider(FakeSupabase):
     def reply(self,status,result):
         data=json.dumps(result).encode()
         self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+    def order(self):
+        return dict(id=MP_ORDER,user_id="456",type="online",processing_mode="manual",country_code="ARG",currency="ARS",external_reference=ORDER,total_amount="20000.00",marketplace_fee="1000.00",integration_data={"application_id":"test-client"})
     def do_GET(self):
-        if self.path=='/v1/payments/123':
+        if self.path=='/v1/orders/'+MP_ORDER:
             assert self.headers.get('Authorization')=='Bearer '+ACCESS
-            self.reply(200,{'id':123,'collector_id':456,'live_mode':Provider.payment_live,'currency_id':'ARS','external_reference':ORDER,
-                'transaction_amount':20000,'date_last_updated':datetime.now(timezone.utc).isoformat(),'status':'approved'})
+            self.reply(200,dict(self.order(),live_mode=Provider.payment_live,total_paid_amount='20000.00',last_updated_date=datetime.now(timezone.utc).isoformat(),status='processed',status_detail='accredited'))
         else:super().do_GET()
     def do_POST(self):
         if self.headers.get('Transfer-Encoding','').lower()=='chunked':
@@ -48,11 +50,12 @@ class Provider(FakeSupabase):
         if self.path=='/oauth/token':
             assert d['test_token']=='true' and d['code']=='test-code' and d['code_verifier']
             self.reply(200,{'live_mode':Provider.live,'access_token': ACCESS,'user_id':456,'expires_in':3600});return
-        if self.path=='/checkout/preferences':
-            assert token=='Bearer '+ACCESS and d['marketplace_fee']==1000 and d['items'][0]['unit_price']==20000
-            assert d['external_reference']==ORDER and d['items'][0]['currency_id']=='ARS' and d['expires'] is True
-            Provider.pref_calls+=1
-            self.reply(201,{'id':'pref-test','init_point':CHECKOUT,'collector_id':456});return
+        if self.path=='/v1/orders':
+            assert token=='Bearer '+ACCESS and d['marketplace_fee']=='1000.00' and d['total_amount']=='20000.00' and d['items'][0]['unit_price']=='20000.00'
+            assert d['external_reference']==ORDER and d['type']=='online' and d['processing_mode']=='manual' and d['payer']['email']=='test@testuser.com'
+            assert self.headers.get('X-Idempotency-Key')==ORDER and d['expiration_time'].startswith('PT')
+            Provider.order_calls+=1
+            self.reply(201,dict(self.order(),checkout_url=CHECKOUT,status='created'));return
         assert self.headers.get('apikey')==KEY
         rpc=self.path.rsplit('/',1)[-1]
         if rpc=='m10_portal_branding':
@@ -72,19 +75,19 @@ class Provider(FakeSupabase):
                 self.reply(200,{'claim':ORDER,'sellerId':'456','sealedGrant':Provider.sealed,'amountCents':2000000,'feeCents':100000,
                     'expiresAt':(datetime.now(timezone.utc)+timedelta(minutes=10)).isoformat()});return
             if action=='publish':
-                assert d['p_order_id']==ORDER and d['p_url']==CHECKOUT
+                assert d['p_order_id']==ORDER and d['p_url']==CHECKOUT and d['p_provider_order']==MP_ORDER
                 Provider.published=True
             self.reply(200,{'status':'checkout' if Provider.published else 'unpaid','amountCents':2000000,'url':CHECKOUT if Provider.published else None,'available':not Provider.published})
         elif rpc=='m11_test_event':
             assert token is None
             if action=='grant': self.reply(200,{'sellerId':'456','sealedGrant':Provider.sealed});return
-            assert d['p_live'] is False and d['p_order_id']==ORDER and d['p_payment_id']=='123' and d['p_amount_cents']==2000000
+            assert d['p_order_id']==ORDER and d['p_provider_order']==MP_ORDER and d['p_amount_cents']==2000000 and d['p_fee_cents']==100000 and d['p_paid_cents']==2000000 and d['p_status']=='approved'
             Provider.record_calls+=1;self.reply(200,{'recorded':True})
         else:raise AssertionError(rpc)
 def webhook(base,bad=False):
     rid='test-request'; ts=str(int(time.time()))
-    sig=hmac.new(SECRET.encode(),f'id:123;request-id:{rid};ts:{ts};'.encode(),hashlib.sha256).hexdigest()
-    req=urllib.request.Request(base+'/api/payments/mercadopago/webhook?data.id=123&type=payment',method='POST',data=b'{}',
+    sig=hmac.new(SECRET.encode(),f'id:{MP_ORDER.lower()};request-id:{rid};ts:{ts};'.encode(),hashlib.sha256).hexdigest()
+    req=urllib.request.Request(base+'/api/payments/mercadopago/webhook?data.id='+MP_ORDER+'&type=order',method='POST',data=b'{}',
         headers={'Host':HOST,'x-request-id':rid,'x-signature':f'ts={ts},v1={sig if not bad else "0"*64}'})
     try:
         with urllib.request.urlopen(req,timeout=8) as r:return r.status
@@ -114,12 +117,12 @@ def main():
             assert call(path,'POST','client',{'priceCents':-1})[0]==400
             status,result=call(path,'POST','client',{'priceCents':2000000})
             assert status==200 and result['url']==CHECKOUT and 'sealedGrant' not in result
-            assert call(path,'POST','client',{'priceCents':2000000})[0]==200 and Provider.pref_calls==1
+            assert call(path,'POST','client',{'priceCents':2000000})[0]==200 and Provider.order_calls==1
             assert webhook(base,True)==401 and Provider.record_calls==0
             Provider.payment_live=True
-            assert webhook(base)==200 and Provider.record_calls==0
+            assert webhook(base)==503 and Provider.record_calls==0
             Provider.payment_live=False
             assert webhook(base)==200 and Provider.record_calls==1
-        print('PASS M11 HTTP: disabled default, scoped owner OAuth, test token only, preference fee, deduplication, HMAC and verified test payment.')
+        print('PASS M11 HTTP: disabled default, scoped owner OAuth, test token only, order fee, deduplication, HMAC and verified test order.')
     finally:server.shutdown();server.server_close()
 if __name__=='__main__':main()

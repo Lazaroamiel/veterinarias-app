@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -93,8 +94,8 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         db.Call(ctx,"m11_test_owner",new {p_clinic_id=cid,p_action=action,p_proof=Proof,p_price_cents=price,p_seller=seller,p_sealed=seal,p_expires=expires},"object");
     public Task<IResult> Owner(HttpContext ctx,Guid clinic,string action,long? price=null)=>
         Available(ctx,clinic)?OwnerRpc(ctx,clinic,action,price):Task.FromResult(Unavailable());
-    private Task<IResult> Order(HttpContext ctx,Guid cid,Guid aid,string action,Guid? order=null,string? preference=null,string? url=null,long? expected=null)=>
-        db.Call(ctx,"m11_test_order",new {p_clinic_id=cid,p_appointment_id=aid,p_action=action,p_proof=Proof,p_order_id=order,p_preference=preference,p_url=url,p_expected_cents=expected},"object");
+    private Task<IResult> Order(HttpContext ctx,Guid cid,Guid aid,string action,Guid? order=null,string? providerOrder=null,string? url=null,long? expected=null)=>
+        db.Call(ctx,"m11_test_order",new {p_clinic_id=cid,p_appointment_id=aid,p_action=action,p_proof=Proof,p_order_id=order,p_provider_order=providerOrder,p_url=url,p_expected_cents=expected},"object");
     public async Task<IResult> Start(HttpContext ctx,Guid clinic)
     {
         if(!Available(ctx,clinic))return Unavailable();
@@ -150,9 +151,35 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         using var response=await clients.CreateClient("mercado-pago").SendAsync(req,ct);response.EnsureSuccessStatusCode();
         using var doc=JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ct));return doc.RootElement.Clone();
     }
-    public static bool ValidCheckout(string? url)=>url is not null&&url.Length<=1500&&Uri.TryCreate(url,UriKind.Absolute,out var uri)&&
-      uri.Scheme=="https"&&uri.IsDefaultPort&&uri.UserInfo==""&&uri.Fragment==""&&(uri.Host is "www.mercadopago.com" or "www.mercadopago.com.ar" or "mercadopago.com" or "mercadopago.com.ar")
-      &&uri.AbsolutePath.StartsWith("/mla/checkout/",StringComparison.Ordinal);
+    private static bool TestOrderId(string? id)=>id is not null&&Regex.IsMatch(id,@"\AORDTST[A-Z0-9]{26}\z",RegexOptions.CultureInvariant);
+    private static string Money(long cents)=>(cents/100m).ToString("0.00",CultureInfo.InvariantCulture);
+    private static long? Cents(JsonElement j,string name)
+    {
+        if(!j.TryGetProperty(name,out var value)||value.ValueKind!=JsonValueKind.String)return null;
+        var raw=value.GetString();
+        if(raw is null||!Regex.IsMatch(raw,@"\A[0-9]{1,9}(\.[0-9]{1,2})?\z")||
+            !decimal.TryParse(raw,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var amount))return null;
+        return (long)(amount*100m);
+    }
+    // The test-only ID prefix is documented for sandbox orders. GET Orders does
+    // not expose live_mode. Reject an explicit live flag as well as non-test IDs.
+    private bool VerifiedOrder(JsonElement j,string id,string seller)
+    {
+        if(!TestOrderId(id)||Str(j,"id")!=id||NumericId(j,"user_id")!=seller||Str(j,"type")!="online"||
+            Str(j,"processing_mode")!="manual"||Str(j,"currency")!="ARS"||Str(j,"country_code")!="ARG"||
+            (j.TryGetProperty("live_mode",out var mode)&&mode.ValueKind!=JsonValueKind.False))return false;
+        return j.TryGetProperty("integration_data",out var data)&&data.ValueKind==JsonValueKind.Object&&
+            Str(data,"application_id")==ClientId;
+    }
+    public static bool ValidCheckout(string? url,string? expectedId=null)
+    {
+        if(url is null||url.Length>1500||!Uri.TryCreate(url,UriKind.Absolute,out var uri)||uri.Scheme!="https"||
+          !uri.IsDefaultPort||uri.UserInfo!=""||uri.Fragment!=""||
+          uri.Host is not ("www.mercadopago.com" or "www.mercadopago.com.ar" or "mercadopago.com" or "mercadopago.com.ar")||
+          uri.AbsolutePath!="/checkout/v1/redirect")return false;
+        var q=QueryHelpers.ParseQuery(uri.Query);
+        return q.TryGetValue("order_id",out var ids)&&ids.Count==1&&TestOrderId(ids[0])&&(expectedId is null||expectedId==ids[0]);
+    }
     // Return a new projection; never forward an RPC object containing a credential or a claim.
     private static IResult PublicOrder(JsonElement j)
     {
@@ -179,17 +206,23 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
             var expires=order.GetProperty("expiresAt").GetDateTimeOffset();
             if(price is <100 or >100000000||fee<0||fee>price||expires<=DateTimeOffset.UtcNow)return Failure();
             var back=Origin+"/v/"+TenantHost.Slug(ctx)+"/?paymentTest=return";
-            // No pet, contact, clinical notes or identity is sent to the provider.
-            using var req=new HttpRequestMessage(HttpMethod.Post,ProviderBase+"/checkout/preferences"){Content=JsonContent.Create(new {
-                items=new[]{new {id=orderId.ToString("D"),title="Consulta veterinaria - PRUEBA",quantity=1,currency_id="ARS",unit_price=price/100m}},
-                marketplace_fee=fee/100m,external_reference=orderId.ToString("D"),notification_url=Origin+WebhookPath,
-                back_urls=new {success=back,failure=back,pending=back},expires=true,
-                expiration_date_from=DateTimeOffset.UtcNow.ToString("O"),expiration_date_to=expires.ToString("O")})};
+            // Orders requires a payer email; use the provider's fictitious testing
+            // address, never the actual identity/contact or clinical details of a family.
+            var minutes=(int)Math.Floor((expires-DateTimeOffset.UtcNow).TotalMinutes);
+            if(minutes<1||minutes>20)return Failure();
+            using var req=new HttpRequestMessage(HttpMethod.Post,ProviderBase+"/v1/orders"){Content=JsonContent.Create(new {
+                type="online",processing_mode="manual",capture_mode="automatic_async",
+                total_amount=Money(price),marketplace_fee=Money(fee),external_reference=orderId.ToString("D"),
+                payer=new {email="test@testuser.com"},expiration_time="PT"+minutes.ToString(CultureInfo.InvariantCulture)+"M",
+                items=new[]{new {external_code=orderId.ToString("D"),title="Consulta veterinaria - PRUEBA",quantity=1,unit_price=Money(price)}},
+                config=new {online=new {success_url=back,failure_url=back,pending_url=back,auto_return="all"}}})};
             req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",grant.AccessToken);
             req.Headers.Add("X-Idempotency-Key",orderId.ToString("D"));
-            var j=await Send(req,ctx.RequestAborted);var pref=Str(j,"id");var url=Str(j,"init_point");
-            if(pref is null||pref.Length is <1 or >150||!ValidCheckout(url)||NumericId(j,"collector_id")!=grant.Seller)return Failure();
-            var published=await Order(ctx,clinic,appointment,"publish",orderId,pref,url);
+            var j=await Send(req,ctx.RequestAborted);var providerOrder=Str(j,"id");var url=Str(j,"checkout_url");
+            if(providerOrder is null||!VerifiedOrder(j,providerOrder,grant.Seller)||!ValidCheckout(url,providerOrder)||
+                Str(j,"external_reference")!=orderId.ToString("D")||Cents(j,"total_amount")!=price||Cents(j,"marketplace_fee")!=fee||
+                Str(j,"status")!="created")return Failure();
+            var published=await Order(ctx,clinic,appointment,"publish",orderId,providerOrder,url);
             return Obj(published,out var item)?PublicOrder(item):published;
         }
         // A lost response does not create another checkout. Leave the immutable claim for review.
@@ -197,23 +230,26 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
     }
     public static bool ValidSignature(string id,string requestId,string signature,string secret,DateTimeOffset now)
     {
-        if(!Regex.IsMatch(id,@"\A[0-9]{1,20}\z")||requestId.Length is <1 or >200||requestId.Contains(';')||signature.Length>500)return false;
+        if(!TestOrderId(id.ToUpperInvariant())||requestId.Length is <1 or >200||requestId.Contains(';')||signature.Length>500)return false;
         var fields=signature.Split(',').Select(x=>x.Trim().Split('=',2)).ToArray();
         if(fields.Count(x=>x.Length==2&&x[0]=="ts")!=1||fields.Count(x=>x.Length==2&&x[0]=="v1")!=1)return false;
         var ts=fields.Single(x=>x.Length==2&&x[0]=="ts")[1];var v1=fields.Single(x=>x.Length==2&&x[0]=="v1")[1];
         if(!Regex.IsMatch(ts,@"\A[0-9]{10,13}\z")||!long.TryParse(ts,out var stamp)||!Regex.IsMatch(v1,@"\A[0-9a-fA-F]{64}\z"))return false;
         var seconds=ts.Length==13?stamp/1000:stamp;
         if(Math.Abs(now.ToUnixTimeSeconds()-seconds)>600)return false;
-        var actual=HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret),Encoding.UTF8.GetBytes($"id:{id};request-id:{requestId};ts:{ts};"));
-        return CryptographicOperations.FixedTimeEquals(actual,Convert.FromHexString(v1));
+        var expected=Convert.FromHexString(v1);var key=Encoding.UTF8.GetBytes(secret);
+        // Alphanumeric IDs may be normalized by the provider before signing.
+        var normalized=HMACSHA256.HashData(key,Encoding.UTF8.GetBytes($"id:{id.ToLowerInvariant()};request-id:{requestId};ts:{ts};"));
+        var exact=HMACSHA256.HashData(key,Encoding.UTF8.GetBytes($"id:{id};request-id:{requestId};ts:{ts};"));
+        return CryptographicOperations.FixedTimeEquals(normalized,expected)|CryptographicOperations.FixedTimeEquals(exact,expected);
     }
-    private async Task<IResult> Event(string action,CancellationToken ct,Guid? order=null,string? seller=null,string? payment=null,long? amount=null,
-        string? currency=null,bool? live=null,string? status=null,DateTimeOffset? updated=null)
+    private async Task<IResult> Event(string action,CancellationToken ct,Guid? order=null,string? seller=null,string? providerOrder=null,long? amount=null,
+        long? fee=null,long? paid=null,string? currency=null,string? status=null,DateTimeOffset? updated=null)
     {
         var settings=PublicAuthSettings.From(cfg,env.IsDevelopment());if(settings is null)return Unavailable();
         using var req=new HttpRequestMessage(HttpMethod.Post,settings.Url+"/rest/v1/rpc/m11_test_event"){Content=JsonContent.Create(new {
-            p_clinic_id=Pilot,p_proof=Proof,p_action=action,p_order_id=order,p_seller=seller,p_payment_id=payment,p_amount_cents=amount,
-            p_currency=currency,p_live=live,p_status=status,p_updated=updated})};
+            p_clinic_id=Pilot,p_proof=Proof,p_action=action,p_order_id=order,p_seller=seller,p_provider_order=providerOrder,p_amount_cents=amount,p_fee_cents=fee,p_paid_cents=paid,
+            p_currency=currency,p_status=status,p_updated=updated})};
         req.Headers.Add("apikey",settings.PublishableKey);
         using var res=await clients.CreateClient("supabase").SendAsync(req,ct);
         if(!res.IsSuccessStatusCode)return Failure();
@@ -226,20 +262,32 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         var q=ctx.Request.Query;var id=q["data.id"].ToString();
         if(q["data.id"].Count!=1||ctx.Request.Headers["x-request-id"].Count!=1||ctx.Request.Headers["x-signature"].Count!=1||
             !ValidSignature(id,ctx.Request.Headers["x-request-id"].ToString(),ctx.Request.Headers["x-signature"].ToString(),Secret!,DateTimeOffset.UtcNow))return Results.Unauthorized();
-        if(q["type"]!="payment")return Results.Ok();
+        if(q["type"]!="order"&&q["type"]!="orders_v2")return Results.Ok();
+        id=id.ToUpperInvariant();
         try
         {
             var rpc=await Event("grant",ctx.RequestAborted);if(!Obj(rpc,out var grantItem))return rpc is IStatusCodeHttpResult st&&st.StatusCode==404?Results.Ok():Failure();
             var grant=Grant(grantItem,Pilot!.Value);
-            using var req=new HttpRequestMessage(HttpMethod.Get,ProviderBase+"/v1/payments/"+id);
+            using var req=new HttpRequestMessage(HttpMethod.Get,ProviderBase+"/v1/orders/"+id);
             req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",grant.AccessToken);
             var j=await Send(req,ctx.RequestAborted);
-            var amount=j.GetProperty("transaction_amount").GetDecimal();var status=Str(j,"status");
-            if(!False(j,"live_mode")||NumericId(j,"id")!=id||NumericId(j,"collector_id")!=grant.Seller||Str(j,"currency_id")!="ARS"||
-                !Guid.TryParse(Str(j,"external_reference"),out var reference)||amount<1||amount>1000000||amount*100!=decimal.Truncate(amount*100)||
-                status is not ("pending" or "in_process" or "authorized" or "approved" or "rejected" or "cancelled" or "refunded" or "charged_back")
-                ||!DateTimeOffset.TryParse(Str(j,"date_last_updated"),out var date))return Results.Ok();
-            var recorded=await Event("record",ctx.RequestAborted,reference,grant.Seller,id,(long)(amount*100),"ARS",false,status,date);
+            if(!VerifiedOrder(j,id,grant.Seller)||!Guid.TryParse(Str(j,"external_reference"),out var reference)||
+                Cents(j,"total_amount") is not long amount||amount is <100 or >100000000||
+                Cents(j,"marketplace_fee") is not long fee||fee<0||fee>amount||
+                Cents(j,"total_paid_amount") is not long paid||!DateTimeOffset.TryParse(Str(j,"last_updated_date"),out var date))return Failure();
+            var status=Str(j,"status");var detail=Str(j,"status_detail");
+            var mapped=status switch {
+                "created"=>"created",
+                "processed" when detail=="accredited"&&paid==amount=>"approved",
+                "processed"=>"review",
+                "processing" or "action_required"=>"processing",
+                "failed" or "canceled" or "expired"=>"expired",
+                "refunded" or "charged_back"=>"review",
+                _=>null};
+            if(mapped is null)return Failure();
+            // For any terminal or ambiguous state with funds, flag review instead of reopening checkout.
+            if((mapped is "expired" or "created")&&paid>0)mapped="review";
+            var recorded=await Event("record",ctx.RequestAborted,reference,grant.Seller,id,amount,fee,paid,"ARS",mapped,date);
             if(Obj(recorded,out _))return Results.Ok();
             return recorded is IStatusCodeHttpResult result&&result.StatusCode==404?Results.Ok():Failure();
         }

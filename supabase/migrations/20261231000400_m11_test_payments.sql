@@ -1,4 +1,4 @@
--- M11-A: isolated Checkout Pro pilot. No live payments, no change to appointment/Meet eligibility.
+-- M11-A: isolated Checkout Pro Orders pilot. No live payments, no change to appointment/Meet eligibility.
 begin;
 create table public.payment_test_config (
   singleton boolean primary key default true check(singleton),
@@ -23,15 +23,15 @@ create table public.payment_test_orders (
   amount_cents bigint not null check(amount_cents between 100 and 100000000),
   fee_cents bigint not null check(fee_cents between 0 and amount_cents),
   expires_at timestamptz not null,
-  preference_id text unique,
+  provider_order_id text unique check(provider_order_id ~ '^ORDTST[A-Z0-9]{26}$'),
   checkout_url text,
   created_at timestamptz not null default now(),
-  check ((preference_id is null) = (checkout_url is null))
+  check ((provider_order_id is null) = (checkout_url is null))
 );
 create table public.payment_test_events (
-  payment_id text primary key check(payment_id ~ '^[0-9]{1,20}$'),
-  order_id uuid not null references public.payment_test_orders(id) on delete restrict,
-  status text not null check(status in ('pending','in_process','authorized','approved','rejected','cancelled','refunded','charged_back')),
+  provider_order_id text primary key check(provider_order_id ~ '^ORDTST[A-Z0-9]{26}$'),
+  order_id uuid not null unique references public.payment_test_orders(id) on delete restrict,
+  status text not null check(status in ('created','processing','approved','expired','review')),
   provider_updated_at timestamptz not null
 );
 create index payment_test_events_order_idx on public.payment_test_events(order_id);
@@ -85,22 +85,21 @@ grant execute on function public.m11_test_owner(uuid,text,text,bigint,text,text,
 create function public.m11_test_projection(o public.payment_test_orders,r public.appointments,p_client boolean) returns jsonb
 language sql stable security definer set search_path='' as $$
   select jsonb_build_object('id',o.id,'amountCents',o.amount_cents,'feeCents',o.fee_cents,'expiresAt',o.expires_at,'status',
-    case when count(*) filter(where e.status in ('refunded','charged_back'))>0
-      or count(*) filter(where e.status='approved')>1
+    case when count(*) filter(where e.status='review')>0
       or (r.status='cancelled' and count(*) filter(where e.status='approved')>0) then 'review'
       when count(*) filter(where e.status='approved')=1 then 'approved'
-      when count(*) filter(where e.status in ('pending','in_process','authorized'))>0 then 'processing'
-      when r.status<>'confirmed' or o.expires_at<=now() then 'expired'
-      when o.preference_id is null then 'creating'
+      when count(*) filter(where e.status='processing')>0 then 'processing'
+      when count(*) filter(where e.status='expired')>0 or r.status<>'confirmed' or o.expires_at<=now() then 'expired'
+      when o.provider_order_id is null then 'creating'
       else 'checkout' end,
     'url',case when p_client and r.status='confirmed' and o.expires_at>now()
-      and count(*) filter(where e.status in ('approved','pending','in_process','authorized','refunded','charged_back'))=0 then o.checkout_url else null end)
+      and count(*) filter(where e.status<>'created')=0 then o.checkout_url else null end)
   from public.payment_test_events e where e.order_id=o.id
 $$;
 revoke all on function public.m11_test_projection(public.payment_test_orders,public.appointments,boolean) from public,anon,authenticated;
 
 create function public.m11_test_order(p_clinic_id uuid,p_appointment_id uuid,p_action text,p_proof text,
-  p_order_id uuid default null,p_preference text default null,p_url text default null,p_expected_cents bigint default null) returns jsonb
+  p_order_id uuid default null,p_provider_order text default null,p_url text default null,p_expected_cents bigint default null) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare a record; role_name text; r public.appointments%rowtype; s public.appointment_slots%rowtype;
   t public.payment_test_settings%rowtype; o public.payment_test_orders%rowtype; fee integer; family boolean;
@@ -121,7 +120,7 @@ begin
   if p_action='status' then
     if o.id is not null then return public.m11_test_projection(o,r,family); end if;
     return jsonb_build_object('status','unpaid','amountCents',t.price_cents,
-      'available',family and r.status='confirmed' and s.starts_at>now() and t.price_cents is not null and coalesce(t.grant_expires>now(),false));
+      'available',family and r.status='confirmed' and s.starts_at>now()+interval '2 minutes' and t.price_cents is not null and coalesce(t.grant_expires>now(),false));
   end if;
   if not family then raise exception 'Appointment family required' using errcode='42501'; end if;
   if r.status<>'confirmed' or s.starts_at<=now() or s.withdrawn_at is not null or not public.m07_provider_active(p_clinic_id,s.provider_id)
@@ -130,7 +129,7 @@ begin
     then raise exception 'Ineligible appointment' using errcode='PT409'; end if;
   if p_action='claim' then
     if o.id is not null then return public.m11_test_projection(o,r,true); end if;
-    if t.price_cents is null or p_expected_cents is distinct from t.price_cents or t.grant_expires is null or t.grant_expires<=now() then raise exception 'Test seller/price missing' using errcode='PT409'; end if;
+    if s.starts_at<=now()+interval '2 minutes' or t.price_cents is null or p_expected_cents is distinct from t.price_cents or t.grant_expires is null or t.grant_expires<=now() then raise exception 'Test seller/price missing' using errcode='PT409'; end if;
     select fee_bps into fee from public.payment_test_config where clinic_id=p_clinic_id;
     insert into public.payment_test_orders(appointment_id,clinic_id,seller_id,amount_cents,fee_cents,expires_at)
       values(r.id,p_clinic_id,t.seller_id,t.price_cents,(t.price_cents*fee+5000)/10000,least(s.starts_at,now()+interval '20 minutes')) returning * into o;
@@ -138,11 +137,12 @@ begin
     return jsonb_build_object('claim',o.id,'amountCents',o.amount_cents,'feeCents',o.fee_cents,'expiresAt',o.expires_at,
       'sellerId',o.seller_id,'sealedGrant',t.sealed_grant);
   elsif p_action='publish' then
-    if o.id is null or p_order_id is distinct from o.id or o.preference_id is not null or o.expires_at<=now() or
-      p_preference is null or length(p_preference) not between 1 and 150 or p_url is null or length(p_url)>1500
-      or p_url !~ '^https://(www[.])?mercadopago[.]com([.]ar)?/mla/checkout/' then
+    if o.id is null or p_order_id is distinct from o.id or o.provider_order_id is not null or o.expires_at<=now() or
+      p_provider_order is null or p_provider_order !~ '^ORDTST[A-Z0-9]{26}$' or p_url is null or length(p_url)>1500
+      or p_url !~ '^https://(www[.])?mercadopago[.]com([.]ar)?/checkout/v1/redirect[?]'
+      or position('order_id='||p_provider_order in p_url)=0 then
       raise exception 'Invalid checkout' using errcode='PT409'; end if;
-    update public.payment_test_orders set preference_id=p_preference,checkout_url=p_url where id=o.id returning * into o;
+    update public.payment_test_orders set provider_order_id=p_provider_order,checkout_url=p_url where id=o.id returning * into o;
     return public.m11_test_projection(o,r,true);
   end if;
   raise exception 'Invalid action' using errcode='22023';
@@ -150,11 +150,12 @@ end $$;
 revoke all on function public.m11_test_order(uuid,uuid,text,text,uuid,text,text,bigint) from public,anon,authenticated;
 grant execute on function public.m11_test_order(uuid,uuid,text,text,uuid,text,text,bigint) to authenticated;
 
--- Only accessible via proof; webhook itself must authenticate HMAC and GET the payment from Mercado Pago.
--- The unsigned webhook body is never used to mark an order paid.
+-- Only accessible via proof; the webhook must authenticate HMAC and GET the ORDERS resource.
+-- The notification body itself cannot approve a payment. Only sandbox order IDs are accepted.
 create function public.m11_test_event(p_clinic_id uuid,p_proof text,p_action text,
-  p_order_id uuid default null,p_seller text default null,p_payment_id text default null,p_amount_cents bigint default null,
-  p_currency text default null,p_live boolean default null,p_status text default null,p_updated timestamptz default null) returns jsonb
+  p_order_id uuid default null,p_seller text default null,p_provider_order text default null,p_amount_cents bigint default null,
+  p_fee_cents bigint default null,p_paid_cents bigint default null,p_currency text default null,p_status text default null,
+  p_updated timestamptz default null) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare t public.payment_test_settings%rowtype; o public.payment_test_orders%rowtype;
 begin
@@ -164,20 +165,25 @@ begin
     if t.grant_expires is null or t.grant_expires<=now() then return null; end if;
     return jsonb_build_object('sellerId',t.seller_id,'sealedGrant',t.sealed_grant);
   end if;
-  if p_action is distinct from 'record' or p_live is distinct from false or p_currency is distinct from 'ARS'
-    or p_payment_id is null or p_payment_id !~ '^[0-9]{1,20}$'
-    or p_status is null or p_status not in ('pending','in_process','authorized','approved','rejected','cancelled','refunded','charged_back')
+  if p_action is distinct from 'record' or p_currency is distinct from 'ARS'
+    or p_provider_order is null or p_provider_order !~ '^ORDTST[A-Z0-9]{26}$'
+    or p_status is null or p_status not in ('created','processing','approved','expired','review')
+    or p_paid_cents is null or p_paid_cents<0
     or p_updated is null or not isfinite(p_updated) or p_updated>now()+interval '10 minutes' then raise exception 'Invalid test event' using errcode='22023'; end if;
   select * into o from public.payment_test_orders where clinic_id=p_clinic_id and id=p_order_id for update;
   if not found then return null; end if;
-  if p_amount_cents is distinct from o.amount_cents or p_seller is distinct from o.seller_id then raise exception 'Payment mismatch' using errcode='PT409'; end if;
-  if exists(select 1 from public.payment_test_events where payment_id=p_payment_id and order_id<>o.id) then raise exception 'Conflicting payment' using errcode='PT409'; end if;
-  insert into public.payment_test_events(payment_id,order_id,status,provider_updated_at) values(p_payment_id,o.id,p_status,p_updated)
-    on conflict(payment_id) do update set status=excluded.status,provider_updated_at=excluded.provider_updated_at
+  if p_amount_cents is distinct from o.amount_cents or p_fee_cents is distinct from o.fee_cents or p_seller is distinct from o.seller_id
+    or (p_status='approved' and p_paid_cents is distinct from o.amount_cents)
+    then raise exception 'Order amount/seller/commission mismatch' using errcode='PT409'; end if;
+  -- The provider's verified ID must match the immutable checkout. A webhook
+  -- arriving before publish is retried rather than losing the notification.
+  if o.provider_order_id is distinct from p_provider_order then raise exception 'Provider order mismatch or checkout not published' using errcode='PT409'; end if;
+  insert into public.payment_test_events(provider_order_id,order_id,status,provider_updated_at) values(p_provider_order,o.id,p_status,p_updated)
+    on conflict(provider_order_id) do update set status=excluded.status,provider_updated_at=excluded.provider_updated_at
     where payment_test_events.order_id=excluded.order_id and payment_test_events.provider_updated_at<excluded.provider_updated_at;
   return jsonb_build_object('recorded',true);
 end $$;
-revoke all on function public.m11_test_event(uuid,text,text,uuid,text,text,bigint,text,boolean,text,timestamptz) from public,anon,authenticated;
-grant execute on function public.m11_test_event(uuid,text,text,uuid,text,text,bigint,text,boolean,text,timestamptz) to anon;
+revoke all on function public.m11_test_event(uuid,text,text,uuid,text,text,bigint,bigint,bigint,text,text,timestamptz) from public,anon,authenticated;
+grant execute on function public.m11_test_event(uuid,text,text,uuid,text,text,bigint,bigint,bigint,text,text,timestamptz) to anon;
 notify pgrst,'reload schema';
 commit;

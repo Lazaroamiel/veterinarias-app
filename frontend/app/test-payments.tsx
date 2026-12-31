@@ -8,7 +8,7 @@ const money=(c:number)=>new Intl.NumberFormat("es-AR",{style:"currency",currency
 const message=(e:unknown)=>e instanceof Error?e.message:"Operación no disponible.";
 type Settings={connected:boolean;priceCents:number|null;feeBps:number};
 type Order={status:"unpaid"|"creating"|"checkout"|"processing"|"approved"|"review"|"expired";amountCents:number|null;available:boolean;url:string|null;expiresAt:string|null};
-const statuses:Record<Order["status"],string>={unpaid:"Sin pago de prueba",creating:"Preferencia en revisión",checkout:"Pendiente de pago de prueba",processing:"Procesando pago de prueba",approved:"Pago de prueba aprobado",review:"Requiere revisión",expired:"Preferencia vencida"};
+const statuses:Record<Order["status"],string>={unpaid:"Sin pago de prueba",creating:"Orden en revisión",checkout:"Pendiente de pago de prueba",processing:"Procesando pago de prueba",approved:"Pago de prueba aprobado",review:"Requiere revisión",expired:"Orden cerrada o vencida"};
 export function useTestPayments(token:string,cid:string){
   const [enabled,setEnabled]=useState(false);
   useEffect(()=>{
@@ -55,7 +55,7 @@ export function TestPaymentSettings({token,clinicId}:{token:string;clinicId:stri
 }
 function safeCheckout(url:string|null){
   if(!url)return false;
-  try{const u=new URL(url);return ["https://www.mercadopago.com","https://www.mercadopago.com.ar","https://mercadopago.com","https://mercadopago.com.ar"].includes(u.origin)&&!u.username&&!u.password&&!u.hash&&u.pathname.startsWith("/mla/checkout/")}catch{return false}
+  try{const u=new URL(url);return ["https://www.mercadopago.com","https://www.mercadopago.com.ar","https://mercadopago.com","https://mercadopago.com.ar"].includes(u.origin)&&!u.username&&!u.password&&!u.hash&&u.pathname==="/checkout/v1/redirect"&&u.searchParams.getAll("order_id").length===1&&/^ORDTST[A-Z0-9]{26}$/.test(u.searchParams.get("order_id")??"")}catch{return false}
 }
 export function TestPaymentCard({token,clinicId,appointmentId,staff,version}:{token:string;clinicId:string;appointmentId:string;staff:boolean;version:number}){
   const [order,setOrder]=useState<Order|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
@@ -75,7 +75,7 @@ export function TestPaymentCard({token,clinicId,appointmentId,staff,version}:{to
     {order&&<><p>{statuses[order.status]}{order.amountCents!==null?" · "+money(order.amountCents):""}</p>
       {!staff&&order.available&&order.status==="unpaid"&&<button type="button" className="secondary" disabled={busy} onClick={checkout}>Preparar Checkout de prueba</button>}
       {!staff&&safeCheckout(order.url)&&<a href={order.url!} className="primary short" rel="noreferrer">Abrir Mercado Pago (prueba)</a>}
-      {order.status==="creating"&&<p className="field-help">Si no aparece el enlace, la preferencia necesita revisión. No se crea otro cobro.</p>}
+      {order.status==="creating"&&<p className="field-help">Si no aparece el enlace, la orden necesita revisión. No se crea otro cobro.</p>}
     </>}
     <button className="secondary" type="button" disabled={busy} onClick={()=>void load()}>Actualizar pago de prueba</button>
     {error&&<p role="alert" className="error">{error}</p>}
