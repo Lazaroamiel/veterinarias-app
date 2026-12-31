@@ -35,7 +35,7 @@ public sealed record PaymentOAuthInput(string? Code,string? State);
 public sealed record PaymentState(Guid User,Guid Clinic,long Expires,string Verifier,string ReturnPath);
 public sealed record TestGrant(string AccessToken,string Seller,long ExpiresAt);
 
-public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,IConfiguration cfg,IWebHostEnvironment env)
+public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,IConfiguration cfg,IWebHostEnvironment env,ILogger<PaymentGateway> logger)
 {
     private const string CallbackPath="/api/payments/mercadopago/callback";
     private const string WebhookPath="/api/payments/mercadopago/webhook";
@@ -135,15 +135,40 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
             using var req=new HttpRequestMessage(HttpMethod.Post,ProviderBase+"/oauth/token"){Content=JsonContent.Create(new {
                 client_id=ClientId,client_secret=ClientSecret,grant_type="authorization_code",code=input.Code,redirect_uri=Origin+CallbackPath,code_verifier=s.Verifier,test_token="true"})};
             var j=await Send(req,ctx.RequestAborted);
+            // Log only a fixed reason and field shape. Never log the OAuth body,
+            // token, seller ID, code, state, verifier, secret, or exception message.
+            if(j.ValueKind!=JsonValueKind.Object)
+            {
+                logger.LogWarning("M11 OAuth diagnostic: response_not_object");
+                return Failure();
+            }
             var seller=NumericId(j,"user_id");var access=Str(j,"access_token");
+            var mode=j.TryGetProperty("live_mode",out var modeValue)?modeValue.ValueKind:JsonValueKind.Undefined;
+            var validSeller=seller is not null;
+            var validAccess=access is {Length:>=10 and <=4096};
+            long seconds=0;
+            var validDuration=j.TryGetProperty("expires_in",out var duration)&&duration.ValueKind==JsonValueKind.Number&&
+                duration.TryGetInt64(out seconds)&&seconds>=60&&seconds<=31536000;
             // Reject production credentials or ambiguous mode even when provider says success.
-            if(!False(j,"live_mode")||seller is null||access is null||access.Length is <10 or >4096||
-                !j.TryGetProperty("expires_in",out var duration)||!duration.TryGetInt64(out var seconds)||seconds<60||seconds>31536000)return Failure();
+            if(mode!=JsonValueKind.False||!validSeller||!validAccess||!validDuration)
+            {
+                logger.LogWarning("M11 OAuth diagnostic: response_rejected mode={ModeKind} seller_valid={SellerValid} access_valid={AccessValid} expires_valid={ExpiresValid}",
+                    mode,validSeller,validAccess,validDuration);
+                return Failure();
+            }
             var expires=DateTimeOffset.UtcNow.AddSeconds(seconds-30);
-            var grant=Seal(JsonSerializer.Serialize(new TestGrant(access,seller,expires.ToUnixTimeSeconds())),Associated(clinic,seller));
-            return await OwnerRpc(ctx,clinic,"connect",seller:seller,seal:grant,expires:expires);
+            var grant=Seal(JsonSerializer.Serialize(new TestGrant(access!,seller!,expires.ToUnixTimeSeconds())),Associated(clinic,seller!));
+            var result=await OwnerRpc(ctx,clinic,"connect",seller:seller,seal:grant,expires:expires);
+            logger.LogInformation("M11 OAuth diagnostic: grant_store status={StatusCode} valid_response={ValidResponse}",
+                (result as IStatusCodeHttpResult)?.StatusCode,Obj(result,out _));
+            return result;
         }
-        catch(Exception e) when(Expected(e)){return Failure();}
+        catch(Exception e) when(Expected(e))
+        {
+            logger.LogWarning("M11 OAuth diagnostic: exchange_exception kind={ExceptionKind} provider_status={ProviderStatus}",
+                e.GetType().Name,e is HttpRequestException http?(int?)http.StatusCode:null);
+            return Failure();
+        }
     }
     private static bool Expected(Exception e)=>e is HttpRequestException or TaskCanceledException or JsonException or CryptographicException or FormatException or ArgumentException or InvalidOperationException or OverflowException or KeyNotFoundException;
     private async Task<JsonElement> Send(HttpRequestMessage req,CancellationToken ct)
