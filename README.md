@@ -80,3 +80,10 @@ El workflow publica automáticamente desde main. Probar las tres vistas de demos
 8. M09 — Tienda.
 
 Mantener el backend como monolito modular. Evitar dependencias hasta que la funcionalidad las requiera.
+
+### M09 — Datos independientes por veterinaria (marca blanca)
+
+- La sesión usa Supabase Auth compartido; el cliente se registra expresamente en el dominio verificado de cada clínica. La ficha de contacto, las mascotas, historias y turnos son exclusivos de ese tenant.
+- El dominio central se reserva para plataforma/personal; no lista clínicas a clientes. Las RPC verifican membresía activa, y el backend valida el dominio real en las rutas clínicas.
+- Antes de aplicar la migración M09, comprobar con una consulta de solo lectura que no haya mascotas asociadas a múltiples clínicas. La migración aborta ante esa situación para no trasladar ni duplicar datos sin revisión. Las fichas históricas sin clínica se conservan sin exposición en los portales.
+- Tras la migración, desplegar el backend y frontend juntos. Configurar los dominios personalizados, HTTPS y URLs de redirección autorizadas de Supabase para cada portal. Verificar alta de un cliente con dos clínicas y la agenda/Meet antes de habilitar atención real.
