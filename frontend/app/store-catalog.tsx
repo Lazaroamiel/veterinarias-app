@@ -22,7 +22,7 @@ export function StoreCatalog({token,clinics,manage,userId}:{token:string;clinics
   return <>
     <div className="intro"><div><h1>{manage?"Productos":"Tienda"}</h1><p>{manage?"Gestioná el catálogo y la disponibilidad de tu veterinaria.":"Conocé los productos disponibles en tu veterinaria."}</p></div></div>
     {clinics.length>1&&<div className="schedule-panel schedule-fields"><label htmlFor="store-clinic">Veterinaria</label><select id="store-clinic" value={clinic.clinicId} onChange={e=>setClinicId(e.target.value)}>{clinics.map(c=><option key={c.clinicId} value={c.clinicId}>{c.clinicName}</option>)}</select></div>}
-    <ClinicCatalog key={clinic.clinicId+":"+String(manage)} token={token} clinic={clinic} manage={manage} userId={userId}/>
+    <ClinicCatalog key={userId+":"+clinic.clinicId+":"+String(manage)} token={token} clinic={clinic} manage={manage} userId={userId}/>
   </>;
 }
 type Cart = {items:OrderLine[];requestId:string|null};
