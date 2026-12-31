@@ -1,4 +1,5 @@
 using Veterinarias.Api.Accounts;
+using Veterinarias.Api.Branding;
 
 namespace Veterinarias.Api.Pets;
 
@@ -17,10 +18,6 @@ public static class PetEndpoints
             Write(gateway, ctx, "update", input, petId));
         pets.MapDelete("/{petId:guid}", (Guid petId, HttpContext ctx, AccountGateway gateway) =>
             Call(gateway, ctx, "archive", petId));
-        pets.MapPut("/{petId:guid}/clinics/{clinicId:guid}", (Guid petId, Guid clinicId, HttpContext ctx, AccountGateway gateway) =>
-            Call(gateway, ctx, "link", petId, clinicId: clinicId));
-        pets.MapDelete("/{petId:guid}/clinics/{clinicId:guid}", (Guid petId, Guid clinicId, HttpContext ctx, AccountGateway gateway) =>
-            Call(gateway, ctx, "unlink", petId, clinicId: clinicId));
         var patients = app.MapGroup("/api/clinics/{clinicId:guid}/patients").RequireAuthorization();
         patients.MapGet("", (Guid clinicId, HttpContext ctx, AccountGateway gateway, string? q, int? limit, int? offset) =>
             !ValidPage(limit, offset) || q?.Trim().Length > 100 ? BadPage() :
@@ -37,12 +34,13 @@ public static class PetEndpoints
         return errors.Count > 0 ? Task.FromResult<IResult>(Results.ValidationProblem(errors)) : Call(gateway, ctx, action, id, input);
     }
     private static Task<IResult> Call(AccountGateway gateway, HttpContext ctx, string action, Guid? id = null,
-        PetInput? input = null, Guid? clinicId = null, int? limit = null, int? offset = null) =>
-        gateway.Call(ctx, "m05_pets", new {
+        PetInput? input = null, int? limit = null, int? offset = null) =>
+        gateway.Call(ctx, "m09_pets", new {
+            p_hostname = TenantHost.From(ctx),
             p_action = action, p_pet_id = id, p_name = input?.Name?.Trim(), p_species = input?.Species?.Trim(),
             p_breed = string.IsNullOrWhiteSpace(input?.Breed) ? null : input.Breed.Trim(),
             p_age = input?.Age, p_age_unit = input?.AgeUnit, p_conditions = input?.PreexistingConditions,
-            p_clinic_id = clinicId, p_limit = limit ?? 50, p_offset = offset ?? 0
+            p_limit = limit ?? 50, p_offset = offset ?? 0
         }, action == "create" ? "created" : action == "archive" ? "noContent" : "object");
 }
 

@@ -56,6 +56,9 @@ def main():
             assert request(base,'/api/branding',host=HOST.upper(),token='client') == (200,BRAND)
             assert Provider.calls[-1][1] is None and Provider.calls[-1][2]['p_hostname'] == HOST
             assert request(base,'/api/branding',host='unknown.example.invalid',forwarded=HOST) == (200,{'isWhiteLabel':False})
+            assert request(base,path+'/branding',token='superadmin',host='unknown.example.invalid',forwarded=HOST)[0] == 403
+            assert request(base,'/api/clinics/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeef/patients',token='admin',host=HOST)[0] == 403
+            assert request(base,'/api/platform/clinics',token='superadmin',host=HOST)[0] == 403
             assert request(base,path+'/branding')[0] == 401
             assert request(base,path+'/domains',token='admin')[0] == 403
             assert request(base,path+'/branding','PUT','client',{'displayName':'Wrong'})[0] == 403

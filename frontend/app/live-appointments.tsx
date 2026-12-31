@@ -213,12 +213,12 @@ function Booking({token,clinics,onPets,onBooked}:{token:string;clinics:Clinic[];
     try{const a=await request<Appointment>(token,schedule(clinic.clinicId)+"/slots/"+selected.id+"/reserve","POST",{petId:selectedPet.id});onBooked(a)}
     catch(e){setError(errorText(e));setVersion(v=>v+1);setChoice("")}finally{setBusy(false)}
   }
-  if(!clinic)return <p className="notice">Primero vinculá tu cuenta a una veterinaria. Luego compartí la ficha de tu mascota para solicitar un turno.</p>;
+  if(!clinic)return <p className="notice">Ingresá desde el portal de tu veterinaria y registrá una mascota para solicitar un turno.</p>;
   return <form className="live-schedule live-booking" onSubmit={book}>
     <ClinicPicker clinics={clinics} selected={clinic.clinicId} id="booking-clinic" onChange={v=>{setCid(v);setPetId("");setChoice("")}}/>
     <div className="schedule-panel schedule-fields">
       <div><label htmlFor="booking-pet">Mascota</label><select id="booking-pet" value={selectedPet?.id??""} onChange={e=>setPetId(e.target.value)} required><option value="">Elegí una mascota</option>{eligible.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
-        {!pets.loading&&!pets.error&&!eligible.length&&<p className="field-help">Compartí una mascota con esta clínica. <button type="button" className="secondary" onClick={onPets}>Ir a mis mascotas</button></p>}</div>
+        {!pets.loading&&!pets.error&&!eligible.length&&<p className="field-help">Registrá una mascota en esta veterinaria. <button type="button" className="secondary" onClick={onPets}>Ir a mis mascotas</button></p>}</div>
       <div><label htmlFor="booking-mode">Modalidad</label><select id="booking-mode" value={mode} onChange={e=>{setMode(e.target.value);setChoice("")}}><option value="">Todas</option><option value="in-person">Presencial</option><option value="virtual">Virtual</option></select></div>
     </div>
     <Feedback loading={slots.loading||pets.loading} error={error||slots.error||pets.error} refresh={()=>setVersion(v=>v+1)}/>

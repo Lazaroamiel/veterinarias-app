@@ -13,7 +13,7 @@ INV='30000000-0000-0000-0000-000000000001'
 def b64(o): return base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rstrip('=')
 TOKEN=b64({'alg':'HS256','typ':'JWT'})+'.'+b64({'sub':UID,'exp':int(time.time())+3600,'role':'authenticated','aud':'authenticated'})+'.test'
 USER={'id':UID,'email':'family@example.invalid','aud':'authenticated','role':'authenticated','app_metadata':{},'user_metadata':{},'created_at':'2026-12-30T00:00:00Z'}
-pets=[]; records=[]; calls=[]; accepted=False
+pets=[]; records=[]; calls=[]; accepted=False; family_mode=False
 provider='40000000-0000-0000-0000-000000000001'
 slot_id='60000000-0000-0000-0000-000000000001'
 staff_slot_id='60000000-0000-0000-0000-000000000002'
@@ -35,12 +35,13 @@ class Handler(SimpleHTTPRequestHandler):
   path=urlparse(self.path).path
   if path=='/api/config': return self.result({'url':base,'publishableKey':'sb_publishable_test_only'})
   if path=='/api/me': return self.result({'id':UID,'email':USER['email'],'role':'client'})
-  if path=='/api/branding': return self.result({'isWhiteLabel':False})
+  if path=='/api/branding': return self.result({'isWhiteLabel':True,'clinicId':CID,'displayName':'Clínica familiar'} if family_mode else {'isWhiteLabel':False})
   if path=='/auth/v1/user': return self.result(USER)
   if path=='/api/account/context':
-   memberships=[{'clinicId':CID,'clinicName':'Clínica familiar','role':'client'}]
-   if accepted: memberships.append({'clinicId':STAFF_CID,'clinicName':'Clínica laboral','role':'veterinarian'})
-   return self.result({'globalRole':'user','userId':UID,'memberships':memberships,'invitations':[] if accepted else [{'id':INV,'clinicId':STAFF_CID,'clinicName':'Clínica laboral','role':'veterinarian'}]})
+   memberships=[{'clinicId':CID,'clinicName':'Clínica familiar','role':'client'}] if family_mode else []
+   if accepted and not family_mode: memberships.append({'clinicId':STAFF_CID,'clinicName':'Clínica laboral','role':'veterinarian'})
+   return self.result({'globalRole':'user','userId':UID,'memberships':memberships,'invitations':[] if accepted or family_mode else [{'id':INV,'clinicId':STAFF_CID,'clinicName':'Clínica laboral','role':'veterinarian'}]})
+  if path=='/api/account/client-profile': return self.result({'fullName':'Familia QA','phone':None})
   if path=='/api/pets': return self.result({'items':pets,'total':len(pets),'limit':20,'offset':0})
   if path==f'/api/clinics/{STAFF_CID}/patients':
    assert accepted
@@ -50,7 +51,7 @@ class Handler(SimpleHTTPRequestHandler):
    assert accepted
    return self.result({'items':records,'total':len(records),'limit':20,'offset':0})
   if path==f'/api/pets/{PET_ID}/history':
-   return self.result({'items':[{k:v for k,v in r.items() if k not in ('internalNote','authorId')} for r in records],'total':len(records),'limit':20,'offset':0})
+   return self.result({'items':[],'total':0,'limit':20,'offset':0})
   if path==f'/api/clinics/{STAFF_CID}/schedule/providers':
    return self.result([{'id':provider,'name':'Vet QA'}])
   if path==f'/api/clinics/{STAFF_CID}/schedule/slots':
@@ -89,7 +90,7 @@ class Handler(SimpleHTTPRequestHandler):
    family_appointments[0].update(status='cancelled',meetingUrl=None);return self.result(family_appointments[0])
   if self.path=='/api/pets':
    assert data['name']=='Luna' and data['preexistingConditions'] is False
-   pets.append({'id':PET_ID,**data,'clinics':[]}); return self.result(pets[0],201)
+   pets.append({'id':PET_ID,**data,'clinics':[{'clinicId':CID,'clinicName':'Clínica familiar','isAvailable':True}]}); return self.result(pets[0],201)
   return self.result({},404)
  def do_PUT(self):
   assert self.headers['Authorization']=='Bearer '+TOKEN
@@ -154,6 +155,10 @@ try:
   page.set_viewport_size({'width':390,'height':844})
   assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Staff agenda mobile overflow'
   page.set_viewport_size({'width':1440,'height':900})
+  # Simulate opening the family's separate clinic portal (the real API scopes by hostname).
+  family_mode=True
+  page.reload()
+  expect(page.get_by_role('navigation').get_by_role('button',name='Pacientes',exact=True)).to_have_count(0)
   page.get_by_role('navigation').get_by_role('button',name='Mis mascotas').click()
   page.get_by_role('button',name='Agregar mascota').click()
   page.get_by_label('Nombre',exact=True).fill('Luna');page.get_by_label('Especie').fill('Perro');page.get_by_label('Edad',exact=True).fill('4')
@@ -161,12 +166,12 @@ try:
   page.get_by_role('button',name='Guardar mascota').click()
   expect(page.get_by_role('heading',name='Luna')).to_be_visible()
   page.get_by_role('button',name='Ver historia clínica').click()
-  expect(page.get_by_text('Indicaciones QA',exact=True)).to_be_visible()
+  expect(page.get_by_text('Todavía no hay registros clínicos')).to_be_visible()
+  expect(page.get_by_text('Indicaciones QA',exact=True)).to_have_count(0)
   expect(page.get_by_text('Nota privada QA',exact=True)).to_have_count(0)
   expect(page.get_by_role('button',name='Registrar atención')).to_have_count(0)
   page.get_by_role('button',name='Cerrar historia').click()
-  page.get_by_label('Compartir con una veterinaria').select_option(CID);page.get_by_role('button',name='Compartir ficha').click()
-  expect(page.get_by_role('button',name='Desvincular')).to_be_visible()
+  expect(page.get_by_role('button',name='Compartir ficha')).to_have_count(0)
   page.get_by_role('navigation').get_by_role('button',name='Mis turnos',exact=True).click()
   page.get_by_role('button',name='Solicitar turno').click()
   expect(page.get_by_role('radio',name=__import__('re').compile('Vet QA'))).to_be_visible()
@@ -192,10 +197,10 @@ try:
   expect(page.get_by_role('heading',name='Luna QA')).to_be_visible()
   page.set_viewport_size({'width':390,'height':844})
   assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), page.evaluate('''() => [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && getComputedStyle(e).position !== 'fixed').slice(0,15).map(e => ({tag:e.tagName,cls:e.className,w:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right}))''')
-  page.get_by_role('button',name='Desvincular').click();expect(page.get_by_text('El perfil solo es visible para vos.')).to_be_visible()
+  expect(page.get_by_role('button',name='Desvincular')).to_have_count(0)
   page.get_by_role('button',name='Archivar').click();expect(page.get_by_text('Todavía no hay mascotas cargadas')).to_be_visible()
   assert not errors,errors
-  assert ('PUT',f'/api/pets/{PET_ID}/clinics/{CID}') in calls and ('DELETE',f'/api/pets/{PET_ID}') in calls
+  assert ('PUT',f'/api/pets/{PET_ID}/clinics/{CID}') not in calls and ('DELETE',f'/api/pets/{PET_ID}') in calls
   print('PASS: M05/M06/M07 and M08 manual Meet, link privacy, consultation history and mobile (mock API).')
   browser.close()
 finally: srv.shutdown()

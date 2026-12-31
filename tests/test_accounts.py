@@ -24,9 +24,12 @@ class Provider(FakeSupabase):
         rpc = self.path.rsplit('/',1)[-1]
         assert token in ('Bearer client','Bearer admin','Bearer superadmin')
         status = 200
-        if rpc == 'm03_account_context':
-            assert payload == {}
+        if rpc == 'm09_account_context':
+            assert payload == {'p_hostname':None}
             data = CTX
+        elif rpc == 'm09_accept_invitation':
+            assert payload == {'p_hostname':None,'p_invitation_id':INV}
+            data = {'clinicId':CID,'role':'veterinarian'}
         elif rpc == 'm03_join_clinic':
             assert list(payload.keys()) == ['p_hostname']
             data = {'clinicId':CID,'role':'client'} if payload['p_hostname']==HOST else None

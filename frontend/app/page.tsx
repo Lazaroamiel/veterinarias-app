@@ -43,10 +43,22 @@ const sections: Record<Role, Section[]> = {
   ],
 };
 
-function Brand(){return <div className="brand"><span className="brand-mark"><PawPrint size={24}/></span><span>Veterinarias<span className="brand-dot">.</span></span></div>}
+type PortalBrand = {isWhiteLabel:boolean;displayName?:string;logoUrl?:string};
+function Brand({branding}:{branding?:PortalBrand|null} = {}){if(branding?.isWhiteLabel)return <div className="brand">{branding.logoUrl?<img src={branding.logoUrl} alt="" width={42} height={42}/>:<span className="brand-mark"><PawPrint size={24}/></span>}<span>{branding.displayName??"Veterinaria"}</span></div>;return <div className="brand"><span className="brand-mark"><PawPrint size={24}/></span><span>Veterinarias<span className="brand-dot">.</span></span></div>}
 
 export default function Page() {
   const access = usePortalAuth();
+  const [portalBrand,setPortalBrand]=useState<PortalBrand|null>(null);
+  const [brandReady,setBrandReady]=useState(demoMode);
+  useEffect(()=>{
+    if(demoMode)return;
+    const abort=new AbortController();
+    fetch((process.env.NEXT_PUBLIC_API_URL||"").replace(/\/$/,"")+"/api/branding",{cache:"no-store",signal:abort.signal})
+      .then(r=>{if(!r.ok)throw Error("Marca no disponible");return r.json()})
+      .then(x=>{if(!abort.signal.aborted){setPortalBrand(x);setBrandReady(true)}})
+      .catch(()=>{if(!abort.signal.aborted)setBrandReady(true)});
+    return()=>abort.abort();
+  },[]);
   const { profile, ready, verifying, busy, mode, error, notice } = access;
   const [steps, setSteps] = useState(["home"]);
   const [pets,setPets] = useState<Pet[]>([]);
@@ -119,9 +131,9 @@ export default function Page() {
   const title = { login:"Bienvenido", signup:"Creá tu cuenta", forgot:"Recuperá tu acceso", reset:"Elegí una nueva contraseña" }[mode];
   const primaryText = { login:"Iniciar sesión", signup:"Crear cuenta", forgot:"Enviar enlace", reset:"Actualizar contraseña" }[mode];
   const requiresConfirmation = mode==="signup" || mode==="reset";
-  if(!ready||verifying)return <main className="loading" aria-busy="true">Cargando portal…</main>;
+  if(!ready||verifying||!brandReady)return <main className="loading" aria-busy="true">Cargando portal…</main>;
   if(!profile)return <main className="login-shell">
-    <section className="welcome"><Brand/><div className="welcome-content"><span className="welcome-icon"><Stethoscope size={46} strokeWidth={1.5}/></span><h1>Una atención más cercana.</h1><p>Un espacio para conectar mascotas, familias y profesionales veterinarios.</p><div className="welcome-foot"><ShieldCheck size={17}/> El cuidado empieza con una buena organización.</div></div></section>
+    <section className="welcome"><Brand branding={portalBrand}/><div className="welcome-content"><span className="welcome-icon"><Stethoscope size={46} strokeWidth={1.5}/></span><h1>Una atención más cercana.</h1><p>Un espacio para conectar mascotas, familias y profesionales veterinarios.</p><div className="welcome-foot"><ShieldCheck size={17}/> El cuidado empieza con una buena organización.</div></div></section>
     <section className="login-panel"><div className="login-content"><div className="eyebrow">PORTAL DE ATENCIÓN</div><h2>{demoMode?"Bienvenido":title}</h2><p className="muted">{mode==="signup"?"Registrate como propietario de una mascota.":"Ingresá a tu espacio."}</p>
     {demoMode ? <><div className="demo-note"><ShieldCheck size={18}/><span>Demostración pública con datos ficticios. Elegí un perfil para explorar los módulos.</span></div>
       <button className="role-option" aria-labelledby="demo-patient" aria-describedby="demo-patient-description" onClick={()=>demo("client")}><span className="role-icon"><UserRound size={24}/></span><span><strong id="demo-patient">Soy paciente</strong><small id="demo-patient-description">Mis mascotas y turnos</small></span><ArrowRight size={19}/></button>
@@ -136,7 +148,7 @@ export default function Page() {
       <div className="auth-links">{mode==="login"?<><button onClick={()=>switchMode("forgot")}>Olvidé mi contraseña</button><button onClick={()=>switchMode("signup")}>Crear una cuenta</button></>:mode==="reset"?<button onClick={logout}>Cancelar y cerrar sesión</button>:<button onClick={()=>switchMode("login")}>Volver al inicio de sesión</button>}</div></>}
     {notice&&<p className="notice" role="status">{notice}</p>}{(formError||error)&&<p className="error" role="alert">{formError||error}</p>}<p className="version">Veterinarias · v0.2</p></div></section>
   </main>;
-  if (!demoMode && profile.role !== "superadmin") return <LiveMemberPortal key={profile.id} profile={profile} token={access.accessToken ?? ""} brand={<Brand/>} onLogout={logout}/>;
+  if (!demoMode && (profile.role !== "superadmin" || portalBrand?.isWhiteLabel)) return <LiveMemberPortal key={profile.id} profile={profile} token={access.accessToken ?? ""} brand={<Brand branding={portalBrand}/>} onLogout={logout}/>;
   const menu=profile.role==="superadmin" && !demoMode ? sections.superadmin.filter(item=>item.id==="home" || item.id==="clinics") : sections[profile.role]; const current=menu.find(s=>s.id===section)??menu[0];const Icon=current.icon;
   const isOperator=profile.role==="admin";
   const isPlatformAdmin=profile.role==="superadmin";
@@ -159,7 +171,7 @@ export default function Page() {
     appointmentId ? "Detalle del turno" : operatorView === "publish" ? "Publicar horarios" : operatorView === "pending" ? "Solicitudes pendientes" : current.label;
   const operatorSchedule = { ...schedule, clinics: operatorClinics };
   return <div className="app-shell">
-    <aside className="sidebar"><Brand/><div className="nav-label">ESPACIO {isPlatformAdmin?"PLATAFORMA":isOperator?"VETERINARIO":"PERSONAL"}</div><nav aria-label="Navegación">{menu.map(item=>{const NavIcon=item.icon;return <button key={item.id} aria-current={current.id===item.id?"page":undefined} className={current.id===item.id?"nav-button active":"nav-button"} onClick={()=>openSection(item.id)}><NavIcon size={20}/>{item.label}</button>})}</nav><button className="logout" onClick={logout}><LogOut size={18} aria-hidden="true"/> {sessionActionLabel}</button></aside>
+    <aside className="sidebar"><Brand branding={portalBrand}/><div className="nav-label">ESPACIO {isPlatformAdmin?"PLATAFORMA":isOperator?"VETERINARIO":"PERSONAL"}</div><nav aria-label="Navegación">{menu.map(item=>{const NavIcon=item.icon;return <button key={item.id} aria-current={current.id===item.id?"page":undefined} className={current.id===item.id?"nav-button active":"nav-button"} onClick={()=>openSection(item.id)}><NavIcon size={20}/>{item.label}</button>})}</nav><button className="logout" onClick={logout}><LogOut size={18} aria-hidden="true"/> {sessionActionLabel}</button></aside>
     <div className="workspace">
       <header className="workspace-header">
         <div className="workspace-heading">

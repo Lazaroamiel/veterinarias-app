@@ -13,7 +13,13 @@ public static class AccountEndpoints
     {
         var account = app.MapGroup("/api/account").RequireAuthorization();
         account.MapGet("/context", (HttpContext ctx, AccountGateway gateway) =>
-            gateway.Call(ctx, "m03_account_context", new { }, "object"));
+            gateway.Call(ctx, "m09_account_context", new { p_hostname = TenantHost.From(ctx) }, "object"));
+        account.MapGet("/client-profile", (HttpContext ctx, AccountGateway gateway) =>
+            gateway.Call(ctx, "m09_client_profile", new { p_hostname = TenantHost.From(ctx), p_action = "get" }, "object"));
+        account.MapPut("/client-profile", (ClientProfileInput input, HttpContext ctx, AccountGateway gateway) =>
+            string.IsNullOrWhiteSpace(input.FullName) || input.FullName.Trim().Length > 100 || input.Phone?.Trim().Length > 40
+                ? Task.FromResult<IResult>(Results.Problem("Revisá el nombre y teléfono.", statusCode: 400))
+                : gateway.Call(ctx, "m09_client_profile", new { p_hostname = TenantHost.From(ctx), p_action = "save", p_full_name = input.FullName.Trim(), p_phone = input.Phone?.Trim() }, "object"));
         account.MapPost("/join-clinic", (HttpContext ctx, AccountGateway gateway) =>
         {
             var host = DomainInput.Normalize(ctx.Request.Host.Host.TrimEnd('.'));
@@ -21,7 +27,7 @@ public static class AccountEndpoints
                 gateway.Call(ctx, "m03_join_clinic", new { p_hostname = host }, "object");
         });
         account.MapPost("/invitations/{invitationId:guid}/accept", (Guid invitationId, HttpContext ctx, AccountGateway gateway) =>
-            gateway.Invite(ctx, "accept", invitationId: invitationId));
+            gateway.Call(ctx, "m09_accept_invitation", new { p_hostname = TenantHost.From(ctx), p_invitation_id = invitationId }, "object"));
 
         // Scope and permission come from the database, not a global 'admin' JWT claim.
         var clinic = app.MapGroup("/api/clinics/{clinicId:guid}").RequireAuthorization();
@@ -41,6 +47,8 @@ public static class AccountEndpoints
             gateway.Team(ctx, "revoke", clinicId, userId));
     }
 }
+
+public sealed record ClientProfileInput(string? FullName, string? Phone);
 
 public sealed record InvitationInput(string? Email, string? Role)
 {

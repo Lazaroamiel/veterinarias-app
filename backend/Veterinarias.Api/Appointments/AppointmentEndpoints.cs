@@ -1,4 +1,5 @@
 using Veterinarias.Api.Accounts;
+using Veterinarias.Api.Branding;
 using Veterinarias.Api.Meet;
 
 namespace Veterinarias.Api.Appointments;
@@ -35,7 +36,7 @@ public static class AppointmentEndpoints
         }).RequireAuthorization();
         app.MapGet("/api/appointments", (DateTimeOffset? from, DateTimeOffset? to, HttpContext ctx, AccountGateway gateway) =>
             ValidRange(from, to, TimeSpan.FromDays(32)) ?
-            gateway.Call(ctx, "m07_my_appointments", new { p_from = from, p_to = to }, "array") : Bad("Rango de fecha inválido.")).RequireAuthorization();
+            gateway.Call(ctx, "m09_my_appointments", new { p_hostname = TenantHost.From(ctx), p_from = from, p_to = to }, "array") : Bad("Rango de fecha inválido.")).RequireAuthorization();
     }
 
     private static bool ValidRange(DateTimeOffset? from, DateTimeOffset? to, TimeSpan max) =>

@@ -1,5 +1,5 @@
 """Browser smoke test with a local fake API; never contacts Supabase or Render."""
-import json, pathlib, threading, time, base64, shutil
+import json, pathlib, threading, time, base64
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse,parse_qs
 from playwright.sync_api import sync_playwright,expect
@@ -19,6 +19,7 @@ class Handler(SimpleHTTPRequestHandler):
  def do_GET(self):
   p=urlparse(self.path); path=p.path
   if path=='/api/config': return self.result({'url':base,'publishableKey':'sb_publishable_test_only'})
+  if path=='/api/branding': return self.result({'isWhiteLabel':False})
   if path=='/api/me': return self.result({'id':UID,'email':USER['email'],'role':'superadmin'})
   if path=='/api/account/context': return self.result({'globalRole':'superadmin','userId':UID,'email':USER['email'],'memberships':[],'invitations':[]})
   if path=='/api/platform/clinics':
@@ -40,7 +41,7 @@ class Handler(SimpleHTTPRequestHandler):
   return self.result(state)
 srv=ThreadingHTTPServer(('127.0.0.1',0),Handler);base='http://127.0.0.1:'+str(srv.server_address[1]);threading.Thread(target=srv.serve_forever,daemon=True).start()
 with sync_playwright() as pw:
- browser=pw.chromium.launch(executable_path=shutil.which('google-chrome'))
+ browser=pw.chromium.launch()
  page=browser.new_page(viewport={'width':1440,'height':900}); errors=[];page.on('pageerror',lambda err:errors.append(str(err)))
  page.goto(base);page.get_by_label('Correo electrónico',exact=True).fill(USER['email']);page.get_by_label('Contraseña',exact=True).fill('fake-password');page.get_by_role('button',name='Iniciar sesión').click()
  expect(page.get_by_role('heading',name='Tu plataforma')).to_be_visible(timeout=15000)
