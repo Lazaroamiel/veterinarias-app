@@ -125,3 +125,11 @@ Referencias oficiales: [Split 1:1](https://www.mercadopago.com.ar/developers/es/
 - Las tablas tienen RLS y no se acceden directamente desde el cliente. Una RPC verifica usuario activo, dominio, membresía y rol. Ediciones con revisión optimista para evitar pisar cambios simultáneos.
 - No se habilita compra, carrito, pago, descuento automático de stock, facturación ni imágenes en esta etapa. El catálogo es informativo. Dejar el piloto M11 inactivo hasta verificar OAuth, firma de Webhook y reparto en ambiente de prueba.
 - Aplicar `20261231000500_m12_store_catalog.sql` después de M11. Desplegar frontend/backend juntos y probar con dos clínicas antes de habilitar uso real.
+
+### M13 — Carrito y pedidos para retirar
+
+- El cliente registrado agrega hasta 20 productos distintos (1–99 unidades por línea) en su portal y confirma un pedido para retirar. El carrito se guarda en la pestaña del navegador, separado por usuario y clínica. No hay cobro online ni confirmación de pago.
+- La base revalida precio y stock, guarda el precio histórico y descuenta existencias de forma atómica. Un identificador por solicitud permite reintentar sin duplicar un pedido tras una respuesta perdida. Las revisiones del catálogo se incrementan al cambiar el stock.
+- El dueño/administrador de cada clínica consulta los pedidos, marca listo para retirar, entregado o cancela antes de la entrega. El cliente puede cancelar un pedido pendiente. Cancelar devuelve el stock una sola vez; si superaría el límite de stock, requiere ajuste administrativo previo. No se revierten pedidos entregados automáticamente.
+- Los clientes solo ven su historial en la clínica correspondiente; el personal sin rol de administración no tiene acceso. No hay entrega a domicilio, facturación, automatización de caducidad, reembolsos, pago ni notificaciones. Revisar pedidos pendientes periódicamente para liberar stock.
+- Aplicar `20261231000600_m13_store_orders.sql` después de M12 y desplegar ambos servicios juntos. Probar aislamiento, concurrencia y reintentos con datos ficticios; mantener pagos reales deshabilitados.

@@ -612,3 +612,15 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
 .store-description textarea { display:block; width:100%; resize:vertical; min-height:80px; padding:10px; font:inherit; border:1px solid #d7dce5; border-radius:8px; }
 .store-publish { display:flex; align-items:center; gap:8px; grid-column:1/-1; }
 .store-publish input { width:auto; }
+
+/* M13 — catalog orders and pickup cart */
+.store-tabs { display:flex; flex-wrap:wrap; gap:.65rem; margin:0 0 1rem; }
+.store-cart { display:grid; gap:.8rem; margin-bottom:1rem; }
+.store-cart h2 { display:flex; gap:.5rem; align-items:center; margin:0; }
+.store-order-list,.store-lines { list-style:none; margin:0; padding:0; display:grid; gap:.75rem; }
+.store-order { display:grid; gap:.75rem; }
+.store-order h2,.store-order p,.store-lines p { margin:0; }
+.store-lines li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; padding:.65rem 0; border-bottom:1px solid #e4e1e9; }
+.store-quantity { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+.store-quantity label { display:flex; align-items:center; gap:.4rem; }
+.store-quantity input { width:5rem; min-width:0; }
