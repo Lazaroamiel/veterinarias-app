@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowRight, CalendarDays, CirclePlus, Home, LogOut, PawPrint, Stethoscope, Video } from "lucide-react";
+import { ArrowRight, CalendarDays, CirclePlus, Home, LogOut, PawPrint, ShoppingBag, Stethoscope, Video } from "lucide-react";
 import { platformRequest as request } from "../lib/platform-api";
 import type { Profile } from "../lib/session";
 import { ClinicalHistory } from "./clinical-history";
 import { FamilyAppointments, StaffAgenda } from "./live-appointments";
+import { StoreCatalog } from "./store-catalog";
 
 type Membership = { clinicId: string; clinicName: string; role: "client"|"owner"|"manager"|"veterinarian"|"receptionist"|"operator" };
 type Invitation = { id: string; clinicId: string; clinicName: string; role: Membership["role"]; expiresAt: string };
@@ -87,10 +88,12 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
   },[context,token]);
   const staff=context?.memberships.filter(x=>x.role!=="client")??[];
   const memberClinics=context?.memberships.filter(x=>x.role==="client")??[];
+  const storeManagers=staff.filter(x=>x.role==="owner"||x.role==="manager");
   const selected=staff.find(x=>x.clinicId===clinicId)??staff[0];
   const menu=[{id:"home",label:"Inicio",icon:Home},
     ...(staff.length?[{id:"patients",label:"Pacientes",icon:Stethoscope},{id:"agenda",label:"Agenda",icon:CalendarDays}]:[]),
-    ...(memberClinics.length?[{id:"pets",label:"Mis mascotas",icon:PawPrint},{id:"appointments",label:"Mis turnos",icon:CalendarDays},{id:"consultations",label:"Consultas",icon:Video}]:[])];
+    ...(storeManagers.length?[{id:"products",label:"Productos",icon:ShoppingBag}]:[]),
+    ...(memberClinics.length?[{id:"pets",label:"Mis mascotas",icon:PawPrint},{id:"appointments",label:"Mis turnos",icon:CalendarDays},{id:"consultations",label:"Consultas",icon:Video},{id:"store",label:"Tienda",icon:ShoppingBag}]:[])];
   const current=menu.find(x=>x.id===section)??menu[0];
   const role=staff.length?"Personal veterinario":"Paciente";
   async function accountAction(path:string,success:string) {
@@ -114,7 +117,7 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
         <div className="action-grid">{menu.slice(1).map(item=><button className="action-card" key={item.id} onClick={()=>setSection(item.id)}><span className="action-icon"><item.icon size={24}/></span><h2>{item.label}</h2><span className="card-link">Abrir módulo <ArrowRight size={17}/></span></button>)}</div>
         {memberClinics.length>0&&<ClientProfile token={token}/>}
         {!branding?.isWhiteLabel&&!staff.length&&<section className="schedule-panel"><h2>Acceso de clientes</h2><p>Ingresá desde el enlace de tu veterinaria para registrarte, cargar mascotas y solicitar turnos. Este sitio central no muestra un directorio de clínicas.</p></section>}
-      </>:current.id==="pets"?<FamilyPets token={token}/>:current.id==="patients"&&selected?<>
+      </>:current.id==="products"?<StoreCatalog key="manage" token={token} clinics={storeManagers} manage/>:current.id==="store"?<StoreCatalog key="browse" token={token} clinics={memberClinics} manage={false}/>:current.id==="pets"?<FamilyPets token={token}/>:current.id==="patients"&&selected?<>
         <div className="intro"><div><h1>Pacientes</h1><p>Mascotas registradas en tu veterinaria.</p></div></div>
         <div className="schedule-panel schedule-fields"><label htmlFor="m05-clinic">Veterinaria</label><select id="m05-clinic" value={selected.clinicId} onChange={e=>setClinicId(e.target.value)}>{staff.map(m=><option key={m.clinicId} value={m.clinicId}>{m.clinicName} · {labels[m.role]}</option>)}</select></div>
         <ClinicPatients key={selected.clinicId} token={token} clinicId={selected.clinicId} clinical={["owner","veterinarian"].includes(selected.role)}/>

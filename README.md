@@ -116,3 +116,12 @@ Checkout Pro (API de Orders) con reparto 1:1 (OAuth del vendedor + marketplace_f
 5. Revisar la configuración de correo, ejecutar el flujo M09-M10 con dos clínicas y documentar los bloqueos de producción.
 
 Referencias oficiales: [Split 1:1](https://www.mercadopago.com.ar/developers/es/docs/split-payments/split-1-1/integration-configuration/integrate-marketplace), [OAuth token](https://www.mercadopago.com.ar/developers/es/reference/authentication/oauth/_oauth_token/post), [webhooks](https://www.mercadopago.com.ar/developers/es/docs/checkout-pro/payment-notifications).
+
+
+### M12 — Catálogo de tienda por veterinaria
+
+- Dueños y administradores de clínica gestionan productos con nombre, categoría, descripción, precio ARS en centavos, stock manual y publicación. Los productos nuevos son borradores por defecto en la interfaz.
+- Clientes registrados en el portal de su clínica consultan únicamente productos publicados; no se exponen cantidades exactas, revisiones internas ni catálogos de otras clínicas. El portal central no permite catálogo de clientes.
+- Las tablas tienen RLS y no se acceden directamente desde el cliente. Una RPC verifica usuario activo, dominio, membresía y rol. Ediciones con revisión optimista para evitar pisar cambios simultáneos.
+- No se habilita compra, carrito, pago, descuento automático de stock, facturación ni imágenes en esta etapa. El catálogo es informativo. Dejar el piloto M11 inactivo hasta verificar OAuth, firma de Webhook y reparto en ambiente de prueba.
+- Aplicar `20261231000500_m12_store_catalog.sql` después de M11. Desplegar frontend/backend juntos y probar con dos clínicas antes de habilitar uso real.

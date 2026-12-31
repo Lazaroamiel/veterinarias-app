@@ -594,3 +594,21 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
 .meet-room .platform-inline-form label { min-width:0; flex:1 1 180px; }
 .meet-room input { width:100%; min-width:0; max-width:100%; }
 .schedule-actions a.primary, .schedule-actions a.secondary { text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:8px; }
+
+/* M12 clinic catalog */
+.store-toolbar { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; margin:18px 0; }
+.store-search { display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap; flex:1; }
+.store-search-label { display:flex; align-items:center; gap:6px; width:100%; font-weight:600; }
+.store-search input { flex:1; min-width:160px; max-width:480px; }
+.store-grid { list-style:none; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:16px; }
+.store-product { display:flex; flex-direction:column; gap:10px; min-width:0; margin:0; overflow-wrap:anywhere; }
+.store-product-top,.store-product-bottom { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.store-availability { font-size:.85rem; font-weight:600; }
+.store-category,.store-product h2,.store-product-description { margin:0; }
+.store-product-description { white-space:pre-wrap; flex:1; }
+.store-product-bottom { margin-top:auto; }
+.store-product-bottom strong { font-size:1.2rem; }
+.store-description { grid-column:1/-1; }
+.store-description textarea { display:block; width:100%; resize:vertical; min-height:80px; padding:10px; font:inherit; border:1px solid #d7dce5; border-radius:8px; }
+.store-publish { display:flex; align-items:center; gap:8px; grid-column:1/-1; }
+.store-publish input { width:auto; }
