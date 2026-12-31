@@ -31,7 +31,14 @@ class Handler(SimpleHTTPRequestHandler):
  def log_message(self,*a): pass
  def result(self,data,status=200):
   raw=json.dumps(data).encode();self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
+ def normalize(self):
+  prefix='/v/clinic-family-abcdef123456'
+  if self.path==prefix or self.path==prefix+'/':
+   self.path='/index.html'
+  elif self.path.startswith(prefix+'/api/'):
+   self.path=self.path[len(prefix):]
  def do_GET(self):
+  self.normalize()
   path=urlparse(self.path).path
   if path=='/api/config': return self.result({'url':base,'publishableKey':'sb_publishable_test_only'})
   if path=='/api/me': return self.result({'id':UID,'email':USER['email'],'role':'client'})
@@ -66,6 +73,7 @@ class Handler(SimpleHTTPRequestHandler):
   return super().do_GET()
  def body(self): return json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or '{}')
  def do_POST(self):
+  self.normalize()
   global accepted
   data=self.body(); calls.append(('POST',self.path))
   if self.path.startswith('/auth/v1/token'): return self.result({'access_token':TOKEN,'token_type':'bearer','expires_in':3600,'expires_at':int(time.time())+3600,'refresh_token':'test-refresh','user':USER})
@@ -93,6 +101,7 @@ class Handler(SimpleHTTPRequestHandler):
    pets.append({'id':PET_ID,**data,'clinics':[{'clinicId':CID,'clinicName':'Clínica familiar','isAvailable':True}]}); return self.result(pets[0],201)
   return self.result({},404)
  def do_PUT(self):
+  self.normalize()
   assert self.headers['Authorization']=='Bearer '+TOKEN
   data=self.body();calls.append(('PUT',self.path))
   if self.path==f'/api/clinics/{STAFF_CID}/appointments/{staff_app_id}/meeting':
@@ -104,6 +113,7 @@ class Handler(SimpleHTTPRequestHandler):
    pets[0]['clinics']=[{'clinicId':CID,'clinicName':'Clínica familiar','isAvailable':True}];return self.result(pets[0])
   return self.result({},404)
  def do_DELETE(self):
+  self.normalize()
   assert self.headers['Authorization']=='Bearer '+TOKEN
   calls.append(('DELETE',self.path))
   if self.path==f'/api/pets/{PET_ID}/clinics/{CID}':
@@ -157,7 +167,7 @@ try:
   page.set_viewport_size({'width':1440,'height':900})
   # Simulate opening the family's separate clinic portal (the real API scopes by hostname).
   family_mode=True
-  page.reload()
+  page.goto(base+"/v/clinic-family-abcdef123456")
   expect(page.get_by_role('navigation').get_by_role('button',name='Pacientes',exact=True)).to_have_count(0)
   page.get_by_role('navigation').get_by_role('button',name='Mis mascotas').click()
   page.get_by_role('button',name='Agregar mascota').click()

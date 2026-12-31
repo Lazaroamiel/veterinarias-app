@@ -4,6 +4,7 @@ import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, CirclePlus, ClipboardList, Home, LogOut, PawPrint, ShieldCheck, Stethoscope, Users, UserRound, Video, Wallet, type LucideIcon } from "lucide-react";
 import { demoMode, type Role } from "../lib/session";
 import { usePortalAuth } from "../lib/use-portal-auth";
+import { apiUrl, portalPrefix } from "../lib/portal-path";
 import { createDemoSchedule, demoPatient, hasActiveAppointment, scheduleReducer, type Reservation } from "../lib/demo-appointments";
 import { ClinicsSection } from "./clinics-section";
 import { PlatformPanel } from "./platform-panel";
@@ -50,13 +51,14 @@ export default function Page() {
   const access = usePortalAuth();
   const [portalBrand,setPortalBrand]=useState<PortalBrand|null>(null);
   const [brandReady,setBrandReady]=useState(demoMode);
+  const [portalFailed,setPortalFailed]=useState(false);
   useEffect(()=>{
     if(demoMode)return;
     const abort=new AbortController();
-    fetch((process.env.NEXT_PUBLIC_API_URL||"").replace(/\/$/,"")+"/api/branding",{cache:"no-store",signal:abort.signal})
+    fetch(apiUrl("/api/branding"),{cache:"no-store",signal:abort.signal})
       .then(r=>{if(!r.ok)throw Error("Marca no disponible");return r.json()})
-      .then(x=>{if(!abort.signal.aborted){setPortalBrand(x);setBrandReady(true)}})
-      .catch(()=>{if(!abort.signal.aborted)setBrandReady(true)});
+      .then(x=>{if(!abort.signal.aborted){setPortalBrand(x);setPortalFailed(!!portalPrefix()&&!x.isWhiteLabel);setBrandReady(true)}})
+      .catch(()=>{if(!abort.signal.aborted){setPortalFailed(!!portalPrefix());setBrandReady(true)}});
     return()=>abort.abort();
   },[]);
   const { profile, ready, verifying, busy, mode, error, notice } = access;
@@ -131,6 +133,7 @@ export default function Page() {
   const title = { login:"Bienvenido", signup:"Creá tu cuenta", forgot:"Recuperá tu acceso", reset:"Elegí una nueva contraseña" }[mode];
   const primaryText = { login:"Iniciar sesión", signup:"Crear cuenta", forgot:"Enviar enlace", reset:"Actualizar contraseña" }[mode];
   const requiresConfirmation = mode==="signup" || mode==="reset";
+  if(brandReady&&portalFailed)return <main className="loading"><div><h1>Portal no disponible</h1><p>Revisá el enlace de tu veterinaria o intentá nuevamente más tarde.</p><button className="secondary" onClick={()=>window.location.reload()}>Reintentar</button></div></main>;
   if(!ready||verifying||!brandReady)return <main className="loading" aria-busy="true">Cargando portal…</main>;
   if(!profile)return <main className="login-shell">
     <section className="welcome"><Brand branding={portalBrand}/><div className="welcome-content"><span className="welcome-icon"><Stethoscope size={46} strokeWidth={1.5}/></span><h1>Una atención más cercana.</h1><p>Un espacio para conectar mascotas, familias y profesionales veterinarios.</p><div className="welcome-foot"><ShieldCheck size={17}/> El cuidado empieza con una buena organización.</div></div></section>

@@ -1,9 +1,9 @@
+import { apiUrl } from "./portal-path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 export type Role = "superadmin" | "admin" | "client";
 export type Profile = { id: string; email: string; role: Role };
 export const demoMode = process.env.NEXT_PUBLIC_DEMO_ONLY === "true";
-const api = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 let clientPromise: Promise<SupabaseClient> | undefined;
 
 export function isRole(value: unknown): value is Role {
@@ -14,7 +14,7 @@ export function getAuthClient(): Promise<SupabaseClient> {
   if (demoMode) return Promise.reject(new Error("La demo no utiliza cuentas reales."));
   if (!clientPromise) {
     clientPromise = (async () => {
-      const response = await fetch(api + "/api/config", { cache: "no-store" });
+      const response = await fetch(apiUrl("/api/config"), { cache: "no-store" });
       if (!response.ok) throw new Error("La conexión de autenticación está pendiente.");
       const config: unknown = await response.json();
       if (!config || typeof config !== "object" || !("url" in config) || !("publishableKey" in config) ||
@@ -31,7 +31,7 @@ export function getAuthClient(): Promise<SupabaseClient> {
 }
 
 export async function getProfile(token: string): Promise<Profile> {
-  const response = await fetch(api + "/api/me", {
+  const response = await fetch(apiUrl("/api/me"), {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });

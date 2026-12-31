@@ -30,8 +30,10 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Roles.SuperAdmin, p => p.RequireRole(Roles.SuperAdmin));
 
 var app = builder.Build();
+app.Use(async (ctx, next) => await TenantHost.Route(ctx, () => next(ctx)));
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseRouting();
 app.UseCors();
 app.Use(async (context, next) =>
 {

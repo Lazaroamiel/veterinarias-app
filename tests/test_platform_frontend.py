@@ -8,8 +8,8 @@ CID='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'; UID='cccccccc-bbbb-aaaa-dddd-eeeeeee
 def b64(o): return base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rstrip('=')
 TOKEN=b64({'alg':'HS256','typ':'JWT'})+'.'+b64({'sub':UID,'exp':int(time.time())+3600,'role':'authenticated','aud':'authenticated'})+'.test'
 USER={'id':UID,'email':'admin@example.invalid','aud':'authenticated','role':'authenticated','app_metadata':{'role':'superadmin'},'user_metadata':{},'created_at':'2026-12-30T00:00:00Z'}
-BRAND={'displayName':'Vet del Parque','logoUrl':None,'faviconUrl':None,'primaryColor':'#7547AA','secondaryColor':'#E8DBF4'}
-state={'id':CID,'name':'Vet del Parque','address':'Av. Central 100','phone':'1234','email':'contacto@example.invalid','displayName':'Vet del Parque','logoUrl':None,'isActive':True,'createdAt':'2026-12-30T00:00:00Z','ownerCount':0,'pendingOwnerCount':1,'staffCount':0,'clientCount':0,'activeDomainCount':0,'pendingDomainCount':1,'depositAmount':0,'reviewMinutes':30,'paymentMinutes':60,'branding':BRAND,'owners':[],'ownerInvitations':[{'id':CID,'email':'owner@example.invalid','status':'pending','createdAt':'2026-12-30T00:00:00Z','expiresAt':'2027-01-06T00:00:00Z'}],'domains':[{'hostname':'vet.example.invalid','status':'pending','verifiedAt':None,'createdAt':'2026-12-30T00:00:00Z'}],'events':[{'action':'provisioned','actorId':UID,'reason':None,'createdAt':'2026-12-30T00:00:00Z'}]}
+BRAND={'displayName':'Vet del Parque','portalSlug':'vet-del-parque-abcdef123456','logoUrl':None,'faviconUrl':None,'primaryColor':'#7547AA','secondaryColor':'#E8DBF4'}
+state={'id':CID,'name':'Vet del Parque','address':'Av. Central 100','phone':'1234','email':'contacto@example.invalid','displayName':'Vet del Parque','portalSlug':'vet-del-parque-abcdef123456','logoUrl':None,'isActive':True,'createdAt':'2026-12-30T00:00:00Z','ownerCount':0,'pendingOwnerCount':1,'staffCount':0,'clientCount':0,'activeDomainCount':0,'pendingDomainCount':1,'depositAmount':0,'reviewMinutes':30,'paymentMinutes':60,'branding':BRAND,'owners':[],'ownerInvitations':[{'id':CID,'email':'owner@example.invalid','status':'pending','createdAt':'2026-12-30T00:00:00Z','expiresAt':'2027-01-06T00:00:00Z'}],'domains':[{'hostname':'vet.example.invalid','status':'pending','verifiedAt':None,'createdAt':'2026-12-30T00:00:00Z'}],'events':[{'action':'provisioned','actorId':UID,'reason':None,'createdAt':'2026-12-30T00:00:00Z'}]}
 calls=[]
 class Handler(SimpleHTTPRequestHandler):
  def __init__(self,*a,**kw): super().__init__(*a,directory=str(ROOT),**kw)
@@ -49,6 +49,7 @@ with sync_playwright() as pw:
  expect(page.get_by_role('button',name='Abrir ficha de Vet del Parque')).to_be_visible()
  
  page.get_by_role('button',name='Abrir ficha de Vet del Parque').click();expect(page.get_by_role('heading',name='Vet del Parque')).to_be_visible()
+ expect(page.get_by_role('link',name='Abrir portal')).to_have_attribute('href',base+'/v/vet-del-parque-abcdef123456')
  page.get_by_role('button',name='Propietarios',exact=True).click();expect(page.get_by_text('owner@example.invalid')).to_be_visible()
  page.get_by_role('button',name='Marca y dominios').click();expect(page.get_by_text('vet.example.invalid')).to_be_visible()
  expect(page.get_by_role('button',name='Activar dominio')).to_be_disabled()

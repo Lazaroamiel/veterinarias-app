@@ -46,10 +46,16 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
     if(!context)return;
     const hash=new URLSearchParams(window.location.hash.slice(1));
     if(!hash.has("meet_code")&&!hash.has("meet_error"))return;
-    window.history.replaceState({}, "", window.location.pathname+window.location.search);
-    const raw=sessionStorage.getItem("vet-meet-pending");sessionStorage.removeItem("vet-meet-pending");
+    const raw=sessionStorage.getItem("vet-meet-pending");
     try{
-      const pending=JSON.parse(raw??"null") as {clinicId:string;state:string}|null;
+      const pending=JSON.parse(raw??"null") as {clinicId:string;state:string;returnPath?:string}|null;
+      // OAuth always returns to the registered central callback. Restore only an
+      // exact local portal path, never an arbitrary navigation target.
+      if(window.location.pathname==="/"&&pending?.returnPath&&/^\/v\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(pending.returnPath)&&pending.returnPath.length<=68){
+        window.location.replace(pending.returnPath+window.location.hash);return;
+      }
+      window.history.replaceState({}, "", window.location.pathname+window.location.search);
+      sessionStorage.removeItem("vet-meet-pending");
       if(!pending||hash.has("meet_error")||hash.get("meet_state")!==pending.state||!hash.get("meet_code")||
         !context.memberships.some(m=>m.clinicId===pending.clinicId&&["owner","veterinarian"].includes(m.role)))throw new Error("No se completó la conexión de Google. Volvé a intentarlo.");
       setClinicId(pending.clinicId);setSection("agenda");setBusy(true);

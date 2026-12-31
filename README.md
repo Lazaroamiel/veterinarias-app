@@ -87,3 +87,12 @@ Mantener el backend como monolito modular. Evitar dependencias hasta que la func
 - El dominio central se reserva para plataforma/personal; no lista clínicas a clientes. Las RPC verifican membresía activa, y el backend valida el dominio real en las rutas clínicas.
 - Antes de aplicar la migración M09, comprobar con una consulta de solo lectura que no haya mascotas asociadas a múltiples clínicas. La migración aborta ante esa situación para no trasladar ni duplicar datos sin revisión. Las fichas históricas sin clínica se conservan sin exposición en los portales.
 - Tras la migración, desplegar el backend y frontend juntos. Configurar los dominios personalizados, HTTPS y URLs de redirección autorizadas de Supabase para cada portal. Verificar alta de un cliente con dos clínicas y la agenda/Meet antes de habilitar atención real.
+
+### M10 — Portales gratuitos por enlace
+
+Cada clínica recibe un `portalSlug` único, inmutable aunque cambie de nombre. En el panel de superadministración, la ficha general muestra el enlace `https://veterinarias-app.onrender.com/v/<portalSlug>`. No requiere registrar o comprar un dominio. Los dominios personalizados verificados siguen resolviendo la misma clínica.
+
+- Las peticiones API del portal se enrutan bajo `/v/<slug>/api/...`. El identificador del camino nunca sustituye la autorización: Supabase exige la membresía activa y el backend bloquea rutas de otras clínicas o de plataforma.
+- El portal central permanece reservado para el personal y los superadministradores. El alta del cliente se completa explícitamente dentro de cada portal. Suspender una clínica deshabilita su enlace.
+- Configurar en Supabase Authentication → URL Configuration los destinos de correo/recuperación del dominio central y del patrón `https://veterinarias-app.onrender.com/v/**`. Mantener también los dominios personalizados autorizados cuando se incorporen.
+- Desplegar M09 y M10 en orden y el backend/frontend de forma coordinada; no publicar M09 aislado si aún no hay dominios de clientes activos.

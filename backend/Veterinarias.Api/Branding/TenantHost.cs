@@ -1,13 +1,52 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Veterinarias.Api.Branding;
 
 public static class TenantHost
 {
+    private static readonly object ScopeKey = new();
+    public static string? Slug(HttpContext ctx) => ctx.Items.TryGetValue(ScopeKey, out var value) ? value as string : null;
+    // Rewrite before ASP.NET routing/static files, never from query, header or request body.
+    public static async Task Route(HttpContext ctx, Func<Task> next)
+    {
+        if (!ctx.Request.Path.StartsWithSegments("/v", out var remaining))
+        {
+            await next(); return;
+        }
+        if (From(ctx) is not null)
+        {
+            ctx.Response.StatusCode = 404; return;
+        }
+        var tail = remaining.Value ?? "";
+        if (!tail.StartsWith('/'))
+        {
+            ctx.Response.StatusCode = 404; return;
+        }
+        var split = tail.IndexOf('/', 1);
+        var slug = split < 0 ? tail[1..] : tail[1..split];
+        var suffix = split < 0 ? "" : tail[split..];
+        if (slug.Length is < 1 or > 64 || !Regex.IsMatch(slug, @"\A[a-z0-9]+(-[a-z0-9]+)*\z", RegexOptions.CultureInvariant))
+        {
+            ctx.Response.StatusCode = 404; return;
+        }
+        ctx.Items[ScopeKey] = slug;
+        if (suffix is "" or "/")
+            ctx.Request.Path = "/index.html";
+        else if (suffix.StartsWith("/api/", StringComparison.Ordinal))
+            ctx.Request.Path = suffix;
+        else
+        {
+            ctx.Response.StatusCode = 404; return;
+        }
+        await next();
+    }
+
     // The platform host is reserved for staff and platform administration.
     // Do not trust X-Forwarded-Host, the body, or query parameters.
     public static string? From(HttpContext ctx)
     {
+        if (Slug(ctx) is { } slug) return "portal:" + slug;
         var host = ctx.Request.Host.Host.TrimEnd('.').ToLowerInvariant();
         return host is "veterinarias-app.onrender.com" or "localhost" or "127.0.0.1" or "::1" or "[::1]" ? null : host;
     }

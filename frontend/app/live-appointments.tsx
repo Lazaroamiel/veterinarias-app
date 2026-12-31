@@ -117,7 +117,7 @@ function MeetConnectionPanel({token,clinicId,data,onRefresh}:{token:string;clini
       const r=await request<{url:string;state:string}>(token,connectionPath(clinicId)+"/start","POST");
       const target=new URL(r.url);
       if(target.origin!=="https://accounts.google.com"||target.pathname!=="/o/oauth2/v2/auth")throw new Error("No pudimos iniciar la conexión.");
-      sessionStorage.setItem("vet-meet-pending",JSON.stringify({clinicId,state:r.state}));
+      sessionStorage.setItem("vet-meet-pending",JSON.stringify({clinicId,state:r.state,returnPath:window.location.pathname}));
       window.location.assign(target.href);
     }catch(e){setError(errorText(e));setBusy(false)}
   }

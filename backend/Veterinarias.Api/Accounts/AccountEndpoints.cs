@@ -22,7 +22,8 @@ public static class AccountEndpoints
                 : gateway.Call(ctx, "m09_client_profile", new { p_hostname = TenantHost.From(ctx), p_action = "save", p_full_name = input.FullName.Trim(), p_phone = input.Phone?.Trim() }, "object"));
         account.MapPost("/join-clinic", (HttpContext ctx, AccountGateway gateway) =>
         {
-            var host = DomainInput.Normalize(ctx.Request.Host.Host.TrimEnd('.'));
+            var host = TenantHost.From(ctx);
+            if (TenantHost.Slug(ctx) is null) host = DomainInput.Normalize(ctx.Request.Host.Host.TrimEnd('.'));
             return host is null ? Task.FromResult<IResult>(Results.NotFound()) :
                 gateway.Call(ctx, "m03_join_clinic", new { p_hostname = host }, "object");
         });
