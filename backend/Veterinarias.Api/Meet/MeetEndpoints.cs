@@ -32,7 +32,7 @@ public static class MeetEndpoints
 public sealed record OAuthInput(string? Code,string? State);
 public sealed record MeetUrlInput(string? Url);
 public sealed record MeetState(Guid User,Guid Clinic,long Expires,string Verifier);
-public sealed class MeetGateway(AccountGateway db, IHttpClientFactory clients, IConfiguration config)
+public sealed class MeetGateway(AccountGateway db, IHttpClientFactory clients, IConfiguration config, ILogger<MeetGateway> logger)
 {
     const string Scope = "https://www.googleapis.com/auth/meetings.space.created";
     const string TokenUrl = "https://oauth2.googleapis.com/token";
@@ -136,6 +136,44 @@ public sealed class MeetGateway(AccountGateway db, IHttpClientFactory clients, I
         using var doc=JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ct));
         return doc.RootElement.Clone();
     }
+    // Only known error enums are allowed into logs; never log Google messages, metadata, tokens or response bodies.
+    private async Task LogGoogleFailure(HttpResponseMessage response,CancellationToken ct)
+    {
+        string status="UNKNOWN", reason="UNKNOWN";
+        try
+        {
+            using var doc=JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ct));
+            if(doc.RootElement.ValueKind==JsonValueKind.Object && doc.RootElement.TryGetProperty("error",out var error) && error.ValueKind==JsonValueKind.Object)
+            {
+                status=String(error,"status") switch
+                {
+                    "PERMISSION_DENIED"=>"PERMISSION_DENIED",
+                    "UNAUTHENTICATED"=>"UNAUTHENTICATED",
+                    "INVALID_ARGUMENT"=>"INVALID_ARGUMENT",
+                    "FAILED_PRECONDITION"=>"FAILED_PRECONDITION",
+                    "RESOURCE_EXHAUSTED"=>"RESOURCE_EXHAUSTED",
+                    "UNAVAILABLE"=>"UNAVAILABLE",
+                    _=>"UNKNOWN"
+                };
+                if(error.TryGetProperty("details",out var details) && details.ValueKind==JsonValueKind.Array)
+                {
+                    foreach(var detail in details.EnumerateArray())
+                    {
+                        if(detail.ValueKind!=JsonValueKind.Object)continue;
+                        var candidate=String(detail,"reason");
+                        if(candidate is "SERVICE_DISABLED" or "ACCESS_TOKEN_SCOPE_INSUFFICIENT" or "IAM_PERMISSION_DENIED" or
+                            "ACCESS_DENIED" or "CONSUMER_INVALID" or "BILLING_DISABLED" or "USER_PROJECT_DENIED" or
+                            "API_KEY_SERVICE_BLOCKED" or "ORG_RESTRICTION_VIOLATION" or "RATE_LIMIT_EXCEEDED" or
+                            "USER_NOT_AUTHORIZED" or "ACCOUNT_TYPE_NOT_SUPPORTED")
+                        {reason=candidate;break;}
+                    }
+                }
+            }
+        }
+        catch(JsonException) { /* Provider can return a non-JSON error. */ }
+        logger.LogWarning("Google Meet space creation failed: HTTP {HttpStatus}, GoogleStatus {GoogleStatus}, GoogleReason {GoogleReason}",
+            (int)response.StatusCode,status,reason);
+    }
     public async Task<IResult> Generate(HttpContext ctx,Guid clinic,Guid appointment)
     {
         if(!Ready)return Failure();
@@ -153,7 +191,11 @@ public sealed class MeetGateway(AccountGateway db, IHttpClientFactory clients, I
             using var req=new HttpRequestMessage(HttpMethod.Post,SpaceUrl) {Content=JsonContent.Create(new {config=new {accessType="RESTRICTED",entryPointAccess="ALL"}})};
             req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",access);
             using var response=await clients.CreateClient("google-meet").SendAsync(req,ctx.RequestAborted);
-            response.EnsureSuccessStatusCode();
+            if(!response.IsSuccessStatusCode)
+            {
+                await LogGoogleFailure(response,ctx.RequestAborted);
+                return Failure();
+            }
             using var doc=JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ctx.RequestAborted));
             var url=String(doc.RootElement,"meetingUri");
             if(!ValidUrl(url))return Failure();
