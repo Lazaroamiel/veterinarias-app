@@ -16,6 +16,10 @@ export type ClinicDetail = ClinicSummary & {
 };
 export type ClinicDirectory = { items: ClinicSummary[]; total: number; limit: number; offset: number };
 
+export class PlatformRequestError extends Error {
+  constructor(message:string, public readonly status:number) { super(message); this.name="PlatformRequestError"; }
+}
+
 export async function platformRequest<T>(token: string, path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   if (!token) throw new Error("Iniciá sesión para continuar.");
   const res = await fetch(apiUrl(path), { method, signal, cache: "no-store",
@@ -24,12 +28,12 @@ export async function platformRequest<T>(token: string, path: string, method = "
   if (!res.ok) {
     const problem = await res.json().catch(() => null);
     const validation = problem?.errors && Object.values(problem.errors).flat().filter((v): v is string => typeof v === "string").join(" ");
-    throw new Error(validation || ({
+    throw new PlatformRequestError(validation || ({
       400:"Revisá los datos ingresados.", 401:"Tu sesión venció. Volvé a iniciar sesión.",
       403:"No tenés permiso o tu correo todavía no está confirmado.", 404:"No encontramos el recurso solicitado.",
       409:"La operación entra en conflicto con el estado actual. Actualizá e intentá nuevamente.",
       503:"El servicio de datos no está disponible. Intentá nuevamente."
-    } as Record<number,string>)[res.status] || "No pudimos completar la operación.");
+    } as Record<number,string>)[res.status] || "No pudimos completar la operación.", res.status);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }

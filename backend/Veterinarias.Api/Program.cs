@@ -80,4 +80,5 @@ app.MapAppointmentEndpoints();
 app.MapMeetEndpoints();
 app.MapPaymentEndpoints();
 app.MapStoreEndpoints();
+app.MapOrderEndpoints();
 app.Run();
