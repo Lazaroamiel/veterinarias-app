@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { portalRedirect } from "./portal-path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { demoMode, getAuthClient, getProfile, isRole, type Profile, type Role } from "./session";
 import { demoOperators, type DemoOperator, type DemoOperatorId } from "./demo-clinics";
@@ -129,14 +130,14 @@ export function usePortalAuth() {
         const { data, error: signupError } = await client.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: window.location.origin + "/?auth=confirm" },
+          options: { emailRedirectTo: portalRedirect("confirm") },
         });
         if (signupError) throw new Error("No pudimos crear la cuenta. Revisá los datos e intentá nuevamente.");
         setMode("login");
         if (data.session) setToken(data.session.access_token);
         else setNotice("Si el correo es válido, recibirás un enlace para confirmar tu cuenta.");
       } else if (mode === "forgot") {
-        const { error: recoveryError } = await client.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + "/?auth=recovery" });
+        const { error: recoveryError } = await client.auth.resetPasswordForEmail(email, { redirectTo: portalRedirect("recovery") });
         if (recoveryError) throw new Error("No pudimos procesar la solicitud. Intentá nuevamente más tarde.");
         setNotice("Si existe una cuenta para ese correo, recibirás un enlace para recuperar el acceso.");
       } else {

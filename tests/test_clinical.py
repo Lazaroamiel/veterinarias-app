@@ -16,8 +16,11 @@ class Provider(FakeSupabase):
         body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         action=self.path.rsplit('/',1)[-1]
         status=200
-        if action=='m06_history':
-            assert set(body)=={'p_pet_id','p_clinic_id','p_limit','p_offset'}
+        if action in ('m09_family_history','m09_staff_history'):
+            assert set(body)=={'p_pet_id','p_limit','p_offset', 'p_hostname' if action=='m09_family_history' else 'p_clinic_id'}
+            if action=='m09_family_history':
+                assert body['p_hostname']=='turnos.vetra.example.invalid'
+            body.setdefault('p_clinic_id',None)
             if body['p_pet_id']!=PID: result=None
             elif body['p_clinic_id'] and token!='Bearer admin': status,result=403,{'code':'42501'}
             else:
@@ -40,7 +43,7 @@ def main():
     try:
         with api(f'http://127.0.0.1:{server.server_address[1]}',KEY) as base:
             assert request(base,family)[0]==401
-            status,body=request(base,family,token='client')
+            status,body=request(base,family,token='client',host='turnos.vetra.example.invalid')
             assert status==200 and body['items']==[PUBLIC]
             assert request(base,family+'?limit=101',token='client')[0]==400
             assert request(base,staff,token='client')[0]==403

@@ -91,6 +91,8 @@ public sealed class BrandingGateway(IHttpClientFactory clients, IConfiguration c
 {
     public Task<IResult> Resolve(HttpContext ctx)
     {
+        if (TenantHost.Slug(ctx) is { } slug)
+            return Call(ctx, "m10_portal_branding", new { p_slug = slug }, "resolvePortal", false);
         var hostname = DomainInput.Normalize(ctx.Request.Host.Host.TrimEnd('.'));
         if (hostname is null) return Task.FromResult<IResult>(Results.Ok(new { isWhiteLabel = false }));
         return Call(ctx, "wl_resolve_branding", new { p_hostname = hostname }, "resolve", false);

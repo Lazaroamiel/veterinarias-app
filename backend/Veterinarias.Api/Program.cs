@@ -19,8 +19,6 @@ builder.Services.AddHttpClient("supabase", client => client.Timeout = TimeSpan.F
 builder.Services.AddScoped<ClinicGateway>();
 builder.Services.AddScoped<BrandingGateway>();
 builder.Services.AddScoped<AccountGateway>();
-// Calendar URLs include internal event identifiers; only the gateway emits sanitized diagnostics.
-builder.Logging.AddFilter("System.Net.Http.HttpClient.google-meet", LogLevel.None);
 builder.Services.AddHttpClient("google-meet", client => client.Timeout = TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<MeetGateway>();
@@ -32,8 +30,10 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Roles.SuperAdmin, p => p.RequireRole(Roles.SuperAdmin));
 
 var app = builder.Build();
+app.Use(async (ctx, next) => await TenantHost.Route(ctx, () => next(ctx)));
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseRouting();
 app.UseCors();
 app.Use(async (context, next) =>
 {
@@ -46,6 +46,7 @@ app.Use(async (context, next) =>
 });
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(async (ctx, next) => await TenantHost.Enforce(ctx, () => next(ctx)));
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/api/config", (IConfiguration config, IWebHostEnvironment env) =>

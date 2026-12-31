@@ -20,17 +20,15 @@ class Provider(FakeSupabase):
         self.calls.append((self.path,token,data))
         rpc=self.path.rsplit('/',1)[-1]
         status=200
-        if rpc=='m05_pets':
-            assert set(data)=={'p_action','p_pet_id','p_name','p_species','p_breed','p_age','p_age_unit','p_conditions','p_clinic_id','p_limit','p_offset'}
+        if rpc=='m09_pets':
+            assert set(data)=={'p_action','p_pet_id','p_name','p_species','p_breed','p_age','p_age_unit','p_conditions','p_hostname','p_limit','p_offset'}
+            assert data['p_hostname']=='turnos.vetra.example.invalid'
             action=data['p_action']
             if action=='list': result={'items':[PET],'total':1,'limit':data['p_limit'],'offset':data['p_offset']}
             elif action in ('create','update'):
                 assert data['p_name']=='Luna' and data['p_conditions'] is False
                 result=PET
             elif data['p_pet_id']!=PID: result=None
-            elif action=='link':
-                assert data['p_clinic_id']==CID
-                result={**PET,'clinics':[{'clinicId':CID,'clinicName':'Vet','isAvailable':True}]}
             else: result=PET
         elif rpc=='m05_patients':
             assert data['p_clinic_id']==CID
@@ -49,16 +47,16 @@ def main():
     try:
         with api(f'http://127.0.0.1:{server.server_address[1]}',KEY) as base:
             assert request(base,p)[0]==401
-            assert request(base,p,token='client')[0]==200
-            assert request(base,p+'?limit=101',token='client')[0]==400
-            assert request(base,p,'POST','client',{**PAYLOAD,'age':101})[0]==400
-            assert request(base,p,'POST','client',{**PAYLOAD,'preexistingConditions':None})[0]==400
-            assert request(base,p,'POST','client',{**PAYLOAD,'name':' Luna ','ownerId':CID})==(201,PET)
-            assert request(base,detail,'PUT','client',PAYLOAD)==(200,PET)
-            assert request(base,detail,token='client')==(200,PET)
-            assert request(base,detail+'/clinics/'+CID,'PUT','client')[0]==200
-            assert request(base,detail+'/clinics/'+CID,'DELETE','client')[0]==200
-            assert request(base,detail,'DELETE','client')[0]==204
+            assert request(base,p,token='client',host='turnos.vetra.example.invalid')[0]==200
+            assert request(base,p+'?limit=101',token='client',host='turnos.vetra.example.invalid')[0]==400
+            assert request(base,p,'POST','client',{**PAYLOAD,'age':101},host='turnos.vetra.example.invalid')[0]==400
+            assert request(base,p,'POST','client',{**PAYLOAD,'preexistingConditions':None},host='turnos.vetra.example.invalid')[0]==400
+            assert request(base,p,'POST','client',{**PAYLOAD,'name':' Luna ','ownerId':CID},host='turnos.vetra.example.invalid')==(201,PET)
+            assert request(base,detail,'PUT','client',PAYLOAD,host='turnos.vetra.example.invalid')==(200,PET)
+            assert request(base,detail,token='client',host='turnos.vetra.example.invalid')==(200,PET)
+            assert request(base,detail+'/clinics/'+CID,'PUT','client',host='turnos.vetra.example.invalid')[0]==404
+            assert request(base,detail+'/clinics/'+CID,'DELETE','client',host='turnos.vetra.example.invalid')[0]==404
+            assert request(base,detail,'DELETE','client',host='turnos.vetra.example.invalid')[0]==204
             assert request(base,patients,token='client')[0]==403
             assert request(base,patients,token='superadmin')[0]==403
             assert request(base,patients+'?q=Luna&limit=20',token='admin')[0]==200

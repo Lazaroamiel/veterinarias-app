@@ -1,4 +1,5 @@
 using Veterinarias.Api.Accounts;
+using Veterinarias.Api.Branding;
 
 namespace Veterinarias.Api.Clinical;
 
@@ -27,7 +28,9 @@ public static class ClinicalEndpoints
     private static Task<IResult> History(HttpContext ctx, AccountGateway gateway, Guid petId, Guid? clinicId, int? limit, int? offset) =>
         (limit ?? 20) is < 1 or > 100 || (offset ?? 0) is < 0 or > 100000
         ? Task.FromResult<IResult>(Results.Problem("Paginación inválida.", statusCode: 400))
-        : gateway.Call(ctx, "m06_history", new { p_pet_id = petId, p_clinic_id = clinicId, p_limit = limit ?? 20, p_offset = offset ?? 0 }, "object");
+        : clinicId is null
+            ? gateway.Call(ctx, "m09_family_history", new { p_hostname = TenantHost.From(ctx), p_pet_id = petId, p_limit = limit ?? 20, p_offset = offset ?? 0 }, "object")
+            : gateway.Call(ctx, "m09_staff_history", new { p_pet_id = petId, p_clinic_id = clinicId, p_limit = limit ?? 20, p_offset = offset ?? 0 }, "object");
 }
 
 public sealed record ClinicalInput(string? Kind, DateOnly? OccurredOn, string? Title, string? FamilySummary, string? InternalNote, DateOnly? FollowUpOn)

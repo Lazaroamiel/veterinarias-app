@@ -1,5 +1,6 @@
+import { apiUrl } from "./portal-path";
 export type ClinicSummary = {
-  id: string; name: string; address: string; phone: string | null; email: string | null;
+  id: string; portalSlug?: string; name: string; address: string; phone: string | null; email: string | null;
   isActive: boolean; createdAt: string; displayName: string; logoUrl: string | null;
   ownerCount: number; pendingOwnerCount: number; staffCount: number; clientCount: number;
   activeDomainCount: number; pendingDomainCount: number;
@@ -14,11 +15,10 @@ export type ClinicDetail = ClinicSummary & {
   events: {action: string; actorId: string; reason: string | null; createdAt: string}[];
 };
 export type ClinicDirectory = { items: ClinicSummary[]; total: number; limit: number; offset: number };
-const api = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 
 export async function platformRequest<T>(token: string, path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   if (!token) throw new Error("Iniciá sesión para continuar.");
-  const res = await fetch(api + path, { method, signal, cache: "no-store",
+  const res = await fetch(apiUrl(path), { method, signal, cache: "no-store",
     headers: { Authorization: "Bearer " + token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   if (!res.ok) {

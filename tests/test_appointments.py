@@ -18,8 +18,8 @@ class Provider(FakeSupabase):
         d=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         action=self.path.rsplit('/',1)[-1]
         status=200
-        if action=='m07_my_appointments':
-            assert set(d)=={'p_from','p_to'}
+        if action=='m09_my_appointments':
+            assert set(d)=={'p_from','p_to','p_hostname'} and d['p_hostname']=='turnos.vetra.example.invalid'
             result=[]
         elif action=='m07_providers':
             assert d=={'p_clinic_id':CID}; result=[{'id':ID,'name':'QA'}]
@@ -56,7 +56,7 @@ def main():
             assert request(base,slot+'/reserve','POST','client',{'petId':ID})==(201,{'id':ID,'status':'pending'})
             assert request(base,slot+'/reserve','POST','admin',{'petId':ID})[0]==409
             assert request(base,slot,'DELETE','admin')[0]==204
-            assert request(base,'/api/appointments'+RANGE,token='client')==(200,[])
+            assert request(base,'/api/appointments'+RANGE,token='client',host='turnos.vetra.example.invalid')==(200,[])
             assert request(base,'/api/clinics/'+CID+'/appointments/'+ID+'/confirm','POST','admin')[0]==200
             assert request(base,'/api/clinics/'+CID+'/appointments/'+ID+'/bad','POST','admin')[0]==400
         print('PASS M07 HTTP: range, routing, authenticated provider, validation and conflict mapping')
