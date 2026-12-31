@@ -32,11 +32,12 @@ public static class MeetEndpoints
 public sealed record OAuthInput(string? Code,string? State);
 public sealed record MeetUrlInput(string? Url);
 public sealed record MeetState(Guid User,Guid Clinic,long Expires,string Verifier);
+public sealed record CalendarGrant(string RefreshToken,string CalendarId);
 public sealed class MeetGateway(AccountGateway db, IHttpClientFactory clients, IConfiguration config, ILogger<MeetGateway> logger)
 {
-    const string Scope = "https://www.googleapis.com/auth/meetings.space.created";
+    const string Scope = "https://www.googleapis.com/auth/calendar.app.created";
     const string TokenUrl = "https://oauth2.googleapis.com/token";
-    const string SpaceUrl = "https://meet.googleapis.com/v2/spaces";
+    const string CalendarsUrl = "https://www.googleapis.com/calendar/v3/calendars";
     const string CallbackPath = "/api/meet/google/callback";
     private string? Origin => Uri.TryCreate(config["Meet:Origin"], UriKind.Absolute, out var u) &&
         u.Scheme == "https" && u.AbsolutePath == "/" && u.UserInfo == "" && u.Query == "" && u.Fragment == ""
@@ -75,7 +76,7 @@ public sealed class MeetGateway(AccountGateway db, IHttpClientFactory clients, I
         return Encoding.UTF8.GetString(clear);
     }
     private Task<IResult> Connection(HttpContext ctx,Guid clinic,string action,string? sealedToken=null) =>
-        db.Call(ctx,"m08_connection",new {p_clinic_id=clinic,p_action=action,p_sealed=sealedToken,p_proof=action=="save"?Proof:null},"object");
+        db.Call(ctx,"m08_connection",new {p_clinic_id=clinic,p_action=action,p_sealed=sealedToken,p_proof=action is "save" or "load"?Proof:null},"object");
     private Task<IResult> Room(HttpContext ctx,Guid clinic,Guid appointment,string action,Guid? claim=null,string? url=null) =>
         db.Call(ctx,"m08_room",new {p_clinic_id=clinic,p_appointment_id=appointment,p_action=action,p_claim=claim,p_url=url,p_proof=(action=="publish"&&claim is null)?null:Proof},"object");
     public async Task<IResult> Status(HttpContext ctx,Guid clinic)
@@ -118,11 +119,17 @@ public sealed class MeetGateway(AccountGateway db, IHttpClientFactory clients, I
             var state=JsonSerializer.Deserialize<MeetState>(Open(input.State,"m08-oauth-state"));
             if(state is null||state.User!=User(ctx)||state.Clinic!=clinic||state.Expires<DateTimeOffset.UtcNow.ToUnixTimeSeconds())
                 return Results.BadRequest();
-            var auth=await Connection(ctx,clinic,"status");if(!Object(auth,out _))return auth;
+            var auth=await Connection(ctx,clinic,"load");if(!Object(auth,out var previous))return auth;
             var grant=await Token(new Dictionary<string,string>{{"grant_type","authorization_code"},{"code",input.Code},{"redirect_uri",Origin+CallbackPath},{"code_verifier",state.Verifier}},ctx.RequestAborted);
             var refresh=String(grant,"refresh_token");var scope=String(grant,"scope");
             if(string.IsNullOrEmpty(refresh)||refresh.Length>4096||scope is null||!scope.Split(' ').Contains(Scope))return Failure();
-            return await Connection(ctx,clinic,"save",Seal(refresh,Associated(clinic,state.User)));
+            var access=String(grant,"access_token");
+            if(string.IsNullOrEmpty(access))return Failure();
+            // Reuse only a previous calendar belonging to this exact clinic/provider and accessible to the newly authorized Google account.
+            var old=ReadGrant(String(previous,"sealedToken"),clinic,state.User);
+            var calendarId=await EnsureCalendar(access,old?.CalendarId,ctx.RequestAborted);
+            if(calendarId is null)return Failure();
+            return await Connection(ctx,clinic,"save",Seal(JsonSerializer.Serialize(new CalendarGrant(refresh,calendarId)),Associated(clinic,state.User)));
         }
         catch(Exception ex) when(ex is CryptographicException or FormatException or JsonException or HttpRequestException or TaskCanceledException or InvalidOperationException or ArgumentException) {return Failure();}
     }
@@ -171,8 +178,89 @@ public sealed class MeetGateway(AccountGateway db, IHttpClientFactory clients, I
             }
         }
         catch(JsonException) { /* Provider can return a non-JSON error. */ }
-        logger.LogWarning("Google Meet space creation failed: HTTP {HttpStatus}, GoogleStatus {GoogleStatus}, GoogleReason {GoogleReason}",
+        logger.LogWarning("Google Calendar request failed: HTTP {HttpStatus}, GoogleStatus {GoogleStatus}, GoogleReason {GoogleReason}",
             (int)response.StatusCode,status,reason);
+    }
+    private CalendarGrant? ReadGrant(string? envelope,Guid clinic,Guid provider)
+    {
+        if(string.IsNullOrEmpty(envelope))return null;
+        try
+        {
+            var grant=JsonSerializer.Deserialize<CalendarGrant>(Open(envelope,Associated(clinic,provider)));
+            return grant is not null && grant.RefreshToken is {Length:>0 and <=4096} &&
+                grant.CalendarId is {Length:>0 and <=512} ? grant:null;
+        }
+        catch(Exception ex) when(ex is CryptographicException or FormatException or JsonException or ArgumentException) {return null;}
+    }
+    private async Task<HttpResponseMessage> CalendarRequest(HttpMethod method,string url,string access,object? body,CancellationToken ct)
+    {
+        using var req=new HttpRequestMessage(method,url);
+        req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",access);
+        if(body is not null)req.Content=JsonContent.Create(body);
+        return await clients.CreateClient("google-meet").SendAsync(req,ct);
+    }
+    private static bool SupportsMeet(JsonElement calendar) =>
+        calendar.TryGetProperty("conferenceProperties",out var properties) && properties.ValueKind==JsonValueKind.Object &&
+        properties.TryGetProperty("allowedConferenceSolutionTypes",out var types) && types.ValueKind==JsonValueKind.Array &&
+        types.EnumerateArray().Any(type=>type.ValueKind==JsonValueKind.String&&type.GetString()=="hangoutsMeet");
+    private async Task<string?> EnsureCalendar(string access,string? existing,CancellationToken ct)
+    {
+        if(existing is not null)
+        {
+            using var current=await CalendarRequest(HttpMethod.Get,CalendarsUrl+"/"+Uri.EscapeDataString(existing),access,null,ct);
+            if(current.IsSuccessStatusCode)
+            {
+                using var doc=JsonDocument.Parse(await current.Content.ReadAsStreamAsync(ct));
+                return SupportsMeet(doc.RootElement)?existing:null;
+            }
+            // Only absence or inaccessible ownership of the previous calendar permits a new one.
+            if(current.StatusCode is not (System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Forbidden))
+            {await LogGoogleFailure(current,ct);return null;}
+        }
+        using var created=await CalendarRequest(HttpMethod.Post,CalendarsUrl,access,new {summary="Veterinarias - Turnos virtuales"},ct);
+        if(!created.IsSuccessStatusCode){await LogGoogleFailure(created,ct);return null;}
+        using var result=JsonDocument.Parse(await created.Content.ReadAsStreamAsync(ct));
+        var id=String(result.RootElement,"id");
+        if(id is null||id.Length>512)return null;
+        using var metadata=await CalendarRequest(HttpMethod.Get,CalendarsUrl+"/"+Uri.EscapeDataString(id),access,null,ct);
+        if(!metadata.IsSuccessStatusCode){await LogGoogleFailure(metadata,ct);return null;}
+        using var details=JsonDocument.Parse(await metadata.Content.ReadAsStreamAsync(ct));
+        if(!SupportsMeet(details.RootElement)){logger.LogWarning("Google Calendar does not advertise Google Meet support");return null;}
+        return id;
+    }
+    private async Task<string?> CreateCalendarMeeting(string access,string calendar,Guid appointment,DateTimeOffset starts,DateTimeOffset ends,CancellationToken ct)
+    {
+        var events=CalendarsUrl+"/"+Uri.EscapeDataString(calendar)+"/events";
+        // Deterministic event ID (Calendar base32hex alphabet); retries read the same event, never create duplicates in this calendar.
+        var eventId="vet"+appointment.ToString("N");
+        var eventUrl=events+"/"+eventId;
+        // No patient, clinic, clinical history, email addresses or invitees are sent to Google.
+        using var created=await CalendarRequest(HttpMethod.Post,events+"?conferenceDataVersion=1&sendUpdates=none",access,
+            new {id=eventId,summary="Consulta virtual",visibility="private",
+                start=new {dateTime=starts.ToUniversalTime().ToString("O")},end=new {dateTime=ends.ToUniversalTime().ToString("O")},
+                conferenceData=new {createRequest=new {requestId=eventId,conferenceSolutionKey=new {type="hangoutsMeet"}}}},ct);
+        if(created.IsSuccessStatusCode)
+        {
+            using var doc=JsonDocument.Parse(await created.Content.ReadAsStreamAsync(ct));
+            var room=String(doc.RootElement,"hangoutLink");
+            if(ValidUrl(room))return room;
+        }
+        else if(created.StatusCode!=System.Net.HttpStatusCode.Conflict)
+        {await LogGoogleFailure(created,ct);return null;}
+        // Google generates conference details asynchronously; retry bounded GETs for this same event.
+        for(var i=0;i<5;i++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(i==0?1:2),ct);
+            using var current=await CalendarRequest(HttpMethod.Get,eventUrl,access,null,ct);
+            if(!current.IsSuccessStatusCode){await LogGoogleFailure(current,ct);return null;}
+            using var doc=JsonDocument.Parse(await current.Content.ReadAsStreamAsync(ct));
+            var room=String(doc.RootElement,"hangoutLink");
+            if(ValidUrl(room))return room;
+            if(doc.RootElement.TryGetProperty("conferenceData",out var conference)&&conference.TryGetProperty("createRequest",out var request)&&
+               request.TryGetProperty("status",out var state)&&String(state,"statusCode")=="failure")
+            {logger.LogWarning("Google Calendar conference generation failed");return null;}
+        }
+        return null;
     }
     public async Task<IResult> Generate(HttpContext ctx,Guid clinic,Guid appointment)
     {
@@ -185,19 +273,12 @@ public sealed class MeetGateway(AccountGateway db, IHttpClientFactory clients, I
         var success=false;
         try
         {
-            var refresh=Open(envelope,Associated(clinic,provider));
-            var token=await Token(new Dictionary<string,string>{{"grant_type","refresh_token"},{"refresh_token",refresh}},ctx.RequestAborted);
+            var grant=ReadGrant(envelope,clinic,provider);
+            if(grant is null)return Results.Problem("Volvé a conectar Google desde Agenda para habilitar el calendario.",statusCode:409);
+            if(!DateTimeOffset.TryParse(String(j,"startsAt"),out var starts)||!DateTimeOffset.TryParse(String(j,"endsAt"),out var ends)||ends<=starts)return Failure();
+            var token=await Token(new Dictionary<string,string>{{"grant_type","refresh_token"},{"refresh_token",grant.RefreshToken}},ctx.RequestAborted);
             var access=String(token,"access_token");if(string.IsNullOrEmpty(access))return Failure();
-            using var req=new HttpRequestMessage(HttpMethod.Post,SpaceUrl) {Content=JsonContent.Create(new {config=new {accessType="RESTRICTED",entryPointAccess="ALL"}})};
-            req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",access);
-            using var response=await clients.CreateClient("google-meet").SendAsync(req,ctx.RequestAborted);
-            if(!response.IsSuccessStatusCode)
-            {
-                await LogGoogleFailure(response,ctx.RequestAborted);
-                return Failure();
-            }
-            using var doc=JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ctx.RequestAborted));
-            var url=String(doc.RootElement,"meetingUri");
+            var url=await CreateCalendarMeeting(access,grant.CalendarId,appointment,starts,ends,ctx.RequestAborted);
             if(!ValidUrl(url))return Failure();
             var published=await Room(ctx,clinic,appointment,"publish",claim,url);
             success=Object(published,out var item)&&ValidUrl(String(item,"meetingUrl"));
