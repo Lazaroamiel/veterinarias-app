@@ -50,10 +50,13 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
     private string? Secret=>cfg["Payments:WebhookSecret"];
     private string? ClientId=>cfg["Payments:ClientId"];
     private string? ClientSecret=>cfg["Payments:ClientSecret"];
+    // Optional out-of-band pin: only the seller ID displayed in the provider’s TEST account panel.
+    private string? ExpectedTestSeller=>cfg["Payments:ExpectedTestSellerId"];
+    private bool ValidSellerPin=>ExpectedTestSeller is null||Regex.IsMatch(ExpectedTestSeller,@"\A[0-9]{1,20}\z",RegexOptions.CultureInvariant);
     private byte[]? Key {get {try{var k=Convert.FromBase64String(cfg["Payments:EncryptionKey"]??"");return k.Length==32?k:null;}catch(FormatException){return null;}}}
     // This module cannot switch to production via configuration.
     private bool Ready=>cfg["Payments:Mode"]=="test"&&Pilot.HasValue&&Origin is not null&&Proof is {Length:>=40 and <=128}
-        &&Secret is {Length:>=20 and <=512}&&Key is not null&&!string.IsNullOrWhiteSpace(ClientId)&&!string.IsNullOrWhiteSpace(ClientSecret);
+        &&Secret is {Length:>=20 and <=512}&&Key is not null&&!string.IsNullOrWhiteSpace(ClientId)&&!string.IsNullOrWhiteSpace(ClientSecret)&&ValidSellerPin;
     private bool Canonical(HttpContext ctx)=>Origin is not null&&string.Equals(ctx.Request.Host.Value,new Uri(Origin).Authority,StringComparison.OrdinalIgnoreCase);
     public bool Available(HttpContext ctx,Guid clinic)=>Ready&&Pilot==clinic&&Canonical(ctx);
     private static IResult Unavailable()=>Results.Problem("Piloto de pagos no habilitado.",statusCode:503);
@@ -87,7 +90,7 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
     {
         var seller=Str(j,"sellerId")??throw new JsonException();var envelope=Str(j,"sealedGrant")??throw new JsonException();
         var g=JsonSerializer.Deserialize<TestGrant>(Open(envelope,Associated(cid,seller)))??throw new JsonException();
-        if(g.Seller!=seller||g.ExpiresAt<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()||string.IsNullOrWhiteSpace(g.AccessToken))throw new CryptographicException();
+        if(g.Seller!=seller||(ExpectedTestSeller is not null&&seller!=ExpectedTestSeller)||g.ExpiresAt<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()||string.IsNullOrWhiteSpace(g.AccessToken))throw new CryptographicException();
         return g;
     }
     private Task<IResult> OwnerRpc(HttpContext ctx,Guid cid,string action,long? price=null,string? seller=null,string? seal=null,DateTimeOffset? expires=null)=>
@@ -149,11 +152,17 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
             long seconds=0;
             var validDuration=j.TryGetProperty("expires_in",out var duration)&&duration.ValueKind==JsonValueKind.Number&&
                 duration.TryGetInt64(out seconds)&&seconds>=60&&seconds<=31536000;
-            // Reject production credentials or ambiguous mode even when provider says success.
-            if(mode!=JsonValueKind.False||!validSeller||!validAccess||!validDuration)
+            // Some test-account OAuth responses omit live_mode (observed with HTTP 200).
+            // Only accept omission when the response identifies the exact pre-verified
+            // test seller configured by the operator. Explicit live=true, null/string
+            // modes, missing pin for missing mode, and any pin mismatch remain denied.
+            var pinned=ExpectedTestSeller;
+            var pinMatches=pinned is not null&&seller==pinned;
+            var validMode=mode==JsonValueKind.False||(mode==JsonValueKind.Undefined&&pinMatches);
+            if(!validMode||(pinned is not null&&!pinMatches)||!validSeller||!validAccess||!validDuration)
             {
-                logger.LogWarning("M11 OAuth diagnostic: response_rejected mode={ModeKind} seller_valid={SellerValid} access_valid={AccessValid} expires_valid={ExpiresValid}",
-                    mode,validSeller,validAccess,validDuration);
+                logger.LogWarning("M11 OAuth diagnostic: response_rejected mode={ModeKind} seller_valid={SellerValid} access_valid={AccessValid} expires_valid={ExpiresValid} pin_configured={PinConfigured} pin_matches={PinMatches}",
+                    mode,validSeller,validAccess,validDuration,pinned is not null,pinMatches);
                 return Failure();
             }
             var expires=DateTimeOffset.UtcNow.AddSeconds(seconds-30);
