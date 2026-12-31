@@ -63,6 +63,28 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
         .then(()=>setNotice("Google Meet conectado a tu veterinaria.")).catch(e=>setError(message(e))).finally(()=>setBusy(false));
     }catch(e){setError(message(e))}
   },[context,token]);
+  useEffect(()=>{
+    if(!context)return;
+    const hash=new URLSearchParams(window.location.hash.slice(1));
+    if(hash.has("mp_code")||hash.has("mp_error")){
+      const raw=sessionStorage.getItem("vet-mp-test-pending");
+      window.history.replaceState({}, "", window.location.pathname+window.location.search);
+      sessionStorage.removeItem("vet-mp-test-pending");
+      try{
+        const pending=JSON.parse(raw??"null") as {clinicId:string;state:string;returnPath:string}|null;
+        const normalize=(s:string)=>s.replace(/\/$/,"");
+        if(!pending||hash.has("mp_error")||hash.get("mp_state")!==pending.state||!hash.get("mp_code")||
+          normalize(pending.returnPath)!==normalize(window.location.pathname)||!context.memberships.some(m=>m.clinicId===pending.clinicId&&m.role==="owner"))throw new Error("No se completó la conexión de prueba de Mercado Pago.");
+        setClinicId(pending.clinicId);setBusy(true);
+        request(token,"/api/clinics/"+pending.clinicId+"/payments/connection/finish","POST",{code:hash.get("mp_code"),state:pending.state})
+          .then(()=>{setNotice("Mercado Pago de prueba conectado.");setSection("agenda")}).catch(e=>setError(message(e))).finally(()=>setBusy(false));
+      }catch(e){setError(message(e))}
+    }else if(new URLSearchParams(window.location.search).get("paymentTest")==="return"){
+      // Provider query parameters never confirm a payment. Only the webhook can do that.
+      window.history.replaceState({}, "", window.location.pathname);
+      if(context.memberships.some(m=>m.role==="client")){setSection("appointments");setNotice("Volviste del pago de prueba. Consultá el estado del turno; aún puede estar procesándose.")}
+    }
+  },[context,token]);
   const staff=context?.memberships.filter(x=>x.role!=="client")??[];
   const memberClinics=context?.memberships.filter(x=>x.role==="client")??[];
   const selected=staff.find(x=>x.clinicId===clinicId)??staff[0];

@@ -45,6 +45,9 @@ jobs:
       - name: Probar enlaces gratuitos de clínicas
         run: python3 tests/test_portal_paths.py
 
+      - name: Probar piloto de pagos Mercado Pago
+        run: python3 tests/test_payments.py
+
   database:
     runs-on: ubuntu-latest
     services:
@@ -64,7 +67,7 @@ jobs:
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          for file in supabase/tests/ci_auth_stub.sql $(find supabase/migrations -name "*.sql" ! -name "*m09*" ! -name "*m10*" | sort) supabase/tests/m02_clinics_rpc.sql supabase/tests/white_label.sql supabase/tests/m03_memberships.sql supabase/tests/m04_platform.sql supabase/tests/m05_pets.sql supabase/tests/m06_clinical_history.sql supabase/tests/m07_appointments.sql supabase/tests/m08_virtual_consultations.sql; do
+          for file in supabase/tests/ci_auth_stub.sql $(find supabase/migrations -name "*.sql" ! -name "*m09*" ! -name "*m10*" ! -name "*m11*" | sort) supabase/tests/m02_clinics_rpc.sql supabase/tests/white_label.sql supabase/tests/m03_memberships.sql supabase/tests/m04_platform.sql supabase/tests/m05_pets.sql supabase/tests/m06_clinical_history.sql supabase/tests/m07_appointments.sql supabase/tests/m08_virtual_consultations.sql; do
             echo "==> $file"
             docker exec -i "$PG_CONTAINER" psql -U postgres -d veterinarias_ci -v ON_ERROR_STOP=1 < "$file" || exit 1
           done
@@ -82,6 +85,14 @@ jobs:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           for file in supabase/migrations/*m10*.sql supabase/tests/m10_portal_paths.sql; do
+            docker exec -i "$PG_CONTAINER" psql -U postgres -d veterinarias_ci -v ON_ERROR_STOP=1 < "$file" || exit 1
+          done
+
+      - name: Aplicar y probar piloto M11
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          for file in supabase/migrations/*m11*.sql supabase/tests/m11_test_payments.sql; do
             docker exec -i "$PG_CONTAINER" psql -U postgres -d veterinarias_ci -v ON_ERROR_STOP=1 < "$file" || exit 1
           done
 
