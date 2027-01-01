@@ -48,7 +48,9 @@ class Provider(FakeSupabase):
             assert self.headers.get('Authorization')=='Bearer '+ACCESS
             assert self.headers.get('x-test-token')=='true'
             Provider.read_calls+=1
-            self.reply(200,dict(self.order(),live_mode=Provider.payment_live,total_paid_amount=Provider.observed_paid,last_updated_date=datetime.now(timezone.utc).isoformat(),status=Provider.observed_status,status_detail=Provider.observed_detail))
+            payload=dict(self.order(),live_mode=Provider.payment_live,last_updated_date=datetime.now(timezone.utc).isoformat(),status=Provider.observed_status,status_detail=Provider.observed_detail)
+            if Provider.observed_paid is not None:payload['total_paid_amount']=Provider.observed_paid
+            self.reply(200,payload)
         else:super().do_GET()
     def do_POST(self):
         if self.headers.get('Transfer-Encoding','').lower()=='chunked':
@@ -101,7 +103,7 @@ class Provider(FakeSupabase):
         elif rpc=='m11_test_event':
             assert token is None
             if action=='grant': self.reply(200,{'sellerId':'456','sealedGrant':Provider.sealed});return
-            assert d['p_order_id']==ORDER and d['p_provider_order']==MP_ORDER and d['p_amount_cents']==2000000 and d['p_fee_cents']==100000 and d['p_paid_cents']==(0 if Provider.observed_paid=='0.00' else 2000000) and d['p_status']==('created' if Provider.observed_status=='created' else 'approved')
+            assert d['p_order_id']==ORDER and d['p_provider_order']==MP_ORDER and d['p_amount_cents']==2000000 and d['p_fee_cents']==100000 and d['p_paid_cents']==(0 if Provider.observed_paid in (None,'0.00') else 2000000) and d['p_status']==('created' if Provider.observed_status=='created' else 'approved')
             if action=='record': Provider.record_calls+=1
             elif action=='reconcile': Provider.reconcile_calls+=1
             else:raise AssertionError(action)
@@ -162,7 +164,7 @@ def main():
             assert call(path,'POST','client',{'priceCents':2000000})[0]==200 and Provider.order_calls==1
             refresh='/appointments/'+APPT+'/refresh'
             assert call(refresh,'POST','admin')[0]==403 and Provider.read_calls==0
-            Provider.observed_status='created';Provider.observed_detail='created';Provider.observed_paid='0.00'
+            Provider.observed_status='created';Provider.observed_detail='created';Provider.observed_paid=None
             status,result=call(refresh,'POST','client')
             assert status==200 and result['status']=='checkout' and 'providerOrderId' not in result and 'sealedGrant' not in result
             assert Provider.reconcile_calls==1 and Provider.record_calls==0 and Provider.order_calls==1
