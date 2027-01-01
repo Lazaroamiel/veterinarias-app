@@ -55,7 +55,11 @@ begin
   begin perform public.m11_test_event(c1,proof,'record',order_id,'12345',provider_id,2000000,100000,0,'ARS','approved',now()); raise exception 'Unpaid order approved'; exception when sqlstate 'PT409' then null; end;
   begin perform public.m11_test_event(c1,proof,'record',order_id,'12345','ORD01KS5AJ6HTK2HRQ3XJ3C2JCKP9',2000000,100000,2000000,'ARS','approved',now()); raise exception 'Live order accepted'; exception when invalid_parameter_value then null; end;
   begin perform public.m11_test_event(c1,proof,'record',order_id,'12345',other_provider,2000000,100000,2000000,'ARS','approved',now()); raise exception 'Unbound order accepted'; exception when sqlstate 'PT409' then null; end;
+  begin perform public.m11_test_event(c1,'bad','reconcile',order_id,'12345',provider_id,2000000,100000,2000000,'ARS','approved',now()); raise exception 'Unauthenticated reconciliation'; exception when insufficient_privilege then null; end;
+  perform public.m11_test_event(c1,proof,'reconcile',order_id,'12345',provider_id,2000000,100000,2000000,'ARS','approved',now());
+  if not exists(select 1 from public.payment_test_events e where e.provider_order_id=provider_id and e.status='approved' and e.last_webhook_at is null) then raise exception 'Reconciliation recorded as webhook'; end if;
   perform public.m11_test_event(c1,proof,'record',order_id,'12345',provider_id,2000000,100000,2000000,'ARS','approved',now());
+  if not exists(select 1 from public.payment_test_events e where e.provider_order_id=provider_id and e.last_webhook_at is not null) then raise exception 'Webhook receipt not tracked at equal state timestamp'; end if;
   perform public.m11_test_event(c1,proof,'record',order_id,'12345',provider_id,2000000,100000,0,'ARS','processing',now()-interval '1 minute');
   perform public.m11_test_event(c1,proof,'record',order_id,'12345',provider_id,2000000,100000,2000000,'ARS','approved',now());
   perform set_config('request.jwt.claim.sub',family::text,true);

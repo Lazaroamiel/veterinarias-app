@@ -69,6 +69,13 @@ export function TestPaymentCard({token,clinicId,appointmentId,staff,version}:{to
     catch(e){setError(message(e));try{setOrder(await request<Order>(token,path))}catch{}}
     finally{setBusy(false)}
   }
+  async function refresh(){
+    if(busy)return;
+    setBusy(true);setError("");
+    try{setOrder(await request<Order>(token,path+"/refresh","POST"))}
+    catch(e){setError(message(e))}
+    finally{setBusy(false)}
+  }
   if(!order&&!error)return null;
   return <section className="schedule-panel">
     <strong>Pago de prueba</strong>
@@ -77,7 +84,7 @@ export function TestPaymentCard({token,clinicId,appointmentId,staff,version}:{to
       {!staff&&safeCheckout(order.url)&&<a href={order.url!} className="primary short" rel="noreferrer">Abrir Mercado Pago (prueba)</a>}
       {order.status==="creating"&&<p className="field-help">Si no aparece el enlace, la orden necesita revisión. No se crea otro cobro.</p>}
     </>}
-    <button className="secondary" type="button" disabled={busy} onClick={()=>void load()}>Actualizar pago de prueba</button>
+    <button className="secondary" type="button" disabled={busy} onClick={()=>void refresh()}>Actualizar pago de prueba</button>
     {error&&<p role="alert" className="error">{error}</p>}
   </section>
 }
