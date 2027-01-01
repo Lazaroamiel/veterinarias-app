@@ -66,6 +66,7 @@ class Provider(FakeSupabase):
             assert token=='Bearer '+ACCESS and d['marketplace_fee']=='1000.00' and d['total_amount']=='20000.00' and d['items'][0]['unit_price']=='20000.00'
             assert d['external_reference']==ORDER and d['type']=='online' and d['processing_mode']=='manual' and d['payer']['email']=='test@testuser.com'
             assert self.headers.get('X-Idempotency-Key')==ORDER and d['expiration_time'].startswith('PT')
+            assert 'external_code' not in d['items'][0] and len(d['external_reference'])==36
             assert self.headers.get('x-test-token')=='true'
             Provider.order_calls+=1
             self.reply(201,dict(self.order(),checkout_url=CHECKOUT,status='created'));return
