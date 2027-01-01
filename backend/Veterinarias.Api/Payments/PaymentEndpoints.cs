@@ -395,13 +395,13 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         var referenceValid=Guid.TryParse(Str(j,"external_reference"),out var reference)&&(!expectedReference.HasValue||reference==expectedReference.Value);
         var amountValue=Cents(j,"total_amount");var feeValue=Cents(j,"marketplace_fee");var paidValue=Cents(j,"total_paid_amount");
         var updated=DateTimeOffset.TryParse(Str(j,"last_updated_date"),CultureInfo.InvariantCulture,DateTimeStyles.None,out var date);
-        // An order in the initial, unprocessed state can omit total_paid_amount.
-        // Only accept this omission if no payment transaction is present.
-        // Never infer a paid amount or approval for any other status.
+        // Unprocessed and terminal unpaid orders can omit total_paid_amount.
+        // Only accept omission if there are no payment transactions.
+        // Never infer an approved payment, or a zero amount when payments exist.
         bool noPayments=!j.TryGetProperty("transactions",out var tx)||tx.ValueKind==JsonValueKind.Null||
             (tx.ValueKind==JsonValueKind.Object&&(!tx.TryGetProperty("payments",out var ps)||ps.ValueKind==JsonValueKind.Null||
             (ps.ValueKind==JsonValueKind.Array&&ps.GetArrayLength()==0)));
-        if(status=="created"&&noPayments&&(!j.TryGetProperty("total_paid_amount",out var pd)||pd.ValueKind==JsonValueKind.Null))
+        if((status is "created" or "canceled" or "expired" or "failed")&&noPayments&&(!j.TryGetProperty("total_paid_amount",out var pd)||pd.ValueKind==JsonValueKind.Null))
             paidValue=0;
         var diagnosticStatus=status is "created" or "processed" or "processing" or "action_required" or "failed" or "canceled" or "expired" or "refunded" or "charged_back"?status:"unknown";
         if(!identity||!referenceValid||amountValue is not long amount||amount is <100 or >100000000||
