@@ -390,16 +390,29 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         using var req=new HttpRequestMessage(HttpMethod.Get,ProviderBase+"/v1/orders/"+id);
         req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",grant.AccessToken);
         var j=await Send(req,ct);
-        if(!VerifiedOrder(j,id,grant.Seller)||!Guid.TryParse(Str(j,"external_reference"),out var reference)||
-            (expectedReference.HasValue&&reference!=expectedReference.Value)||
-            Cents(j,"total_amount") is not long amount||amount is <100 or >100000000||
-            Cents(j,"marketplace_fee") is not long fee||fee<0||fee>amount||
-            Cents(j,"total_paid_amount") is not long paid||!DateTimeOffset.TryParse(Str(j,"last_updated_date"),out var date))
+        var status=Str(j,"status");var detail=Str(j,"status_detail");
+        var identity=VerifiedOrder(j,id,grant.Seller);
+        var referenceValid=Guid.TryParse(Str(j,"external_reference"),out var reference)&&(!expectedReference.HasValue||reference==expectedReference.Value);
+        var amountValue=Cents(j,"total_amount");var feeValue=Cents(j,"marketplace_fee");var paidValue=Cents(j,"total_paid_amount");
+        var updated=DateTimeOffset.TryParse(Str(j,"last_updated_date"),CultureInfo.InvariantCulture,DateTimeStyles.None,out var date);
+        // An order in the initial, unprocessed state can omit total_paid_amount.
+        // Only accept this omission if no payment transaction is present.
+        // Never infer a paid amount or approval for any other status.
+        bool noPayments=!j.TryGetProperty("transactions",out var tx)||tx.ValueKind==JsonValueKind.Null||
+            (tx.ValueKind==JsonValueKind.Object&&(!tx.TryGetProperty("payments",out var ps)||ps.ValueKind==JsonValueKind.Null||
+            (ps.ValueKind==JsonValueKind.Array&&ps.GetArrayLength()==0)));
+        if(status=="created"&&noPayments&&(!j.TryGetProperty("total_paid_amount",out var pd)||pd.ValueKind==JsonValueKind.Null))
+            paidValue=0;
+        var diagnosticStatus=status is "created" or "processed" or "processing" or "action_required" or "failed" or "canceled" or "expired" or "refunded" or "charged_back"?status:"unknown";
+        if(!identity||!referenceValid||amountValue is not long amount||amount is <100 or >100000000||
+            feeValue is not long fee||fee<0||fee>amount||paidValue is not long paid||!updated)
         {
-            logger.LogWarning("M11 payment reconciliation: provider_order_validation_failed");
+            // Fixed booleans and allowlisted status only; never output payment body,
+            // payer, seller, account IDs, raw timestamps, credentials or amounts.
+            logger.LogWarning("M11 order check: status={Status} identity_ok={Identity} reference_ok={Reference} amount_present={Amount} fee_present={Fee} paid_present={Paid} date_ok={Date}",
+                diagnosticStatus,identity,referenceValid,amountValue.HasValue,feeValue.HasValue,paidValue.HasValue,updated);
             return Failure();
         }
-        var status=Str(j,"status");var detail=Str(j,"status_detail");
         var mapped=status switch {
             "created"=>"created",
             "processed" when detail=="accredited"&&paid==amount=>"approved",
