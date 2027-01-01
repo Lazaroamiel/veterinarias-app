@@ -17,13 +17,16 @@ SECRET='fake-webhook-signature-for-tests-only'
 PROOF='x'*48
 MP_ORDER='ORDTST01KS5AJ6HTK2HRQ3XJ3C2JCKP9'
 CHECKOUT='https://www.mercadopago.com.ar/checkout/v1/redirect?order_id='+MP_ORDER
-ACCESS='mock-test-access-token'
+ACCESS='APP_USR-mock-test-access-token'
 class Provider(FakeSupabase):
     sealed=None
     order_calls=0
     record_calls=0
     live=False
     oauth_seller=456
+    identity_seller=456
+    identity_test=True
+    oauth_access=ACCESS
     payment_live=False
     published=False
     def reply(self,status,result):
@@ -32,7 +35,11 @@ class Provider(FakeSupabase):
     def order(self):
         return dict(id=MP_ORDER,user_id="456",type="online",processing_mode="manual",country_code="ARG",currency="ARS",external_reference=ORDER,total_amount="20000.00",marketplace_fee="1000.00",integration_data={"application_id":"test-client"})
     def do_GET(self):
-        if self.path=='/v1/orders/'+MP_ORDER:
+        if self.path=='/users/me':
+            assert self.headers.get('Authorization')=='Bearer '+ACCESS
+            assert self.headers.get('x-test-token') is None
+            self.reply(200,{'id':Provider.identity_seller,'country_id':'AR','tags':['test_user'] if Provider.identity_test else ['normal']})
+        elif self.path=='/v1/orders/'+MP_ORDER:
             assert self.headers.get('Authorization')=='Bearer '+ACCESS
             assert self.headers.get('x-test-token')=='true'
             self.reply(200,dict(self.order(),live_mode=Provider.payment_live,total_paid_amount='20000.00',last_updated_date=datetime.now(timezone.utc).isoformat(),status='processed',status_detail='accredited'))
@@ -50,9 +57,9 @@ class Provider(FakeSupabase):
         else:d=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         token=self.headers.get('Authorization')
         if self.path=='/oauth/token':
-            assert d['test_token']=='true' and d['code']=='test-code' and d['code_verifier']
+            assert 'test_token' not in d and d['code']=='test-code' and d['code_verifier']
             assert self.headers.get('x-test-token') is None
-            reply={'access_token': ACCESS,'user_id':Provider.oauth_seller,'expires_in':3600}
+            reply={'access_token': Provider.oauth_access,'user_id':Provider.oauth_seller,'expires_in':3600}
             if Provider.live is not None:reply['live_mode']=Provider.live
             self.reply(200,reply);return
         if self.path=='/v1/orders':
@@ -116,7 +123,16 @@ def main():
             state=parse_qs(urlparse(code).query)['state'][0]
             assert call('/connection/finish','POST',body={'code':'test-code','state':'bad'})[0]==400
             Provider.live=True
+            Provider.identity_test=False
             assert call('/connection/finish','POST',body={'code':'test-code','state':state})[0]==503
+            Provider.identity_test=True
+            Provider.identity_seller=999
+            assert call('/connection/finish','POST',body={'code':'test-code','state':state})[0]==503
+            Provider.identity_seller=456
+            Provider.oauth_access='TEST-legacy-credential'
+            assert call('/connection/finish','POST',body={'code':'test-code','state':state})[0]==503
+            Provider.oauth_access=ACCESS
+            assert call('/connection/finish','POST',body={'code':'test-code','state':state})[0]==200
             Provider.live=None
             Provider.oauth_seller=999
             assert call('/connection/finish','POST',body={'code':'test-code','state':state})[0]==503
@@ -139,13 +155,11 @@ def main():
             assert webhook(base)==503 and Provider.record_calls==0
             Provider.payment_live=False
             assert webhook(base)==200 and Provider.record_calls==1
-        # Removing the pin must not turn an omitted live_mode into a valid grant.
+        # The test seller pin is mandatory even before starting OAuth.
         without_pin={k:v for k,v in conf.items() if k!='ExpectedTestSellerId'}
         with patch.dict(os.environ,{'Payments__'+k:v for k,v in without_pin.items()}),api(url,KEY) as base:
-            state=request(base,p+'/connection/start','POST','admin',host=HOST)[1]['state']
-            Provider.live=None
-            assert request(base,p+'/connection/finish','POST','admin',{'code':'test-code','state':state},host=HOST)[0]==503
-            Provider.live=False
+            assert request(base,p+'/availability',token='client',host=HOST)==(200,{'enabled':False})
+            assert request(base,p+'/connection/start','POST','admin',host=HOST)[0]==503
         print('PASS M11 HTTP: disabled default, scoped owner OAuth, pinned test seller, strict test token, order fee, deduplication, HMAC and verified test order.')
     finally:server.shutdown();server.server_close()
 if __name__=='__main__':main()

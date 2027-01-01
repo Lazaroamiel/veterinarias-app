@@ -33,7 +33,7 @@ public static class PaymentEndpoints
 public sealed record PriceInput(long? PriceCents);
 public sealed record PaymentOAuthInput(string? Code,string? State);
 public sealed record PaymentState(Guid User,Guid Clinic,long Expires,string Verifier,string ReturnPath);
-public sealed record TestGrant(string AccessToken,string Seller,long ExpiresAt);
+public sealed record TestGrant(string AccessToken,string Seller,long ExpiresAt,bool TestSellerVerified=false);
 
 public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,IConfiguration cfg,IWebHostEnvironment env,ILogger<PaymentGateway> logger)
 {
@@ -43,6 +43,7 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
     private string ProviderBase => env.IsDevelopment() && Uri.TryCreate(cfg["Payments:DevelopmentApiBase"],UriKind.Absolute,out var uri)
         && uri.Scheme=="http" && uri.IsLoopback && uri.AbsolutePath=="/" && uri.UserInfo=="" && uri.Query=="" && uri.Fragment==""
         ? uri.GetLeftPart(UriPartial.Authority) : ApiBase;
+    private string IdentityBase=>env.IsDevelopment()&&ProviderBase!=ApiBase?ProviderBase:"https://api.mercadolibre.com";
     private Guid? Pilot => Guid.TryParse(cfg["Payments:TestClinicId"],out var id)&&id!=Guid.Empty?id:null;
     private string? Origin => Uri.TryCreate(cfg["Payments:Origin"],UriKind.Absolute,out var u)&&u.Scheme=="https"&&u.AbsolutePath=="/"&&u.UserInfo==""&&u.Query==""&&u.Fragment==""
         ? u.GetLeftPart(UriPartial.Authority):null;
@@ -52,7 +53,7 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
     private string? ClientSecret=>cfg["Payments:ClientSecret"];
     // Optional out-of-band pin: only the seller ID displayed in the provider’s TEST account panel.
     private string? ExpectedTestSeller=>cfg["Payments:ExpectedTestSellerId"];
-    private bool ValidSellerPin=>ExpectedTestSeller is null||Regex.IsMatch(ExpectedTestSeller,@"\A[0-9]{1,20}\z",RegexOptions.CultureInvariant);
+    private bool ValidSellerPin=>ExpectedTestSeller is not null&&Regex.IsMatch(ExpectedTestSeller,@"\A[0-9]{1,20}\z",RegexOptions.CultureInvariant);
     private byte[]? Key {get {try{var k=Convert.FromBase64String(cfg["Payments:EncryptionKey"]??"");return k.Length==32?k:null;}catch(FormatException){return null;}}}
     // This module cannot switch to production via configuration.
     private bool Ready=>cfg["Payments:Mode"]=="test"&&Pilot.HasValue&&Origin is not null&&Proof is {Length:>=40 and <=128}
@@ -90,7 +91,7 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
     {
         var seller=Str(j,"sellerId")??throw new JsonException();var envelope=Str(j,"sealedGrant")??throw new JsonException();
         var g=JsonSerializer.Deserialize<TestGrant>(Open(envelope,Associated(cid,seller)))??throw new JsonException();
-        if(g.Seller!=seller||(ExpectedTestSeller is not null&&seller!=ExpectedTestSeller)||g.ExpiresAt<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()||string.IsNullOrWhiteSpace(g.AccessToken))throw new CryptographicException();
+        if(!g.TestSellerVerified||g.Seller!=seller||ExpectedTestSeller is null||seller!=ExpectedTestSeller||g.ExpiresAt<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()||!OrdersCredential(g.AccessToken))throw new CryptographicException();
         return g;
     }
     private Task<IResult> OwnerRpc(HttpContext ctx,Guid cid,string action,long? price=null,string? seller=null,string? seal=null,DateTimeOffset? expires=null)=>
@@ -126,6 +127,20 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         if(!string.IsNullOrEmpty(error)||code is null||code.Length is <1 or >2048)return Results.Redirect(Origin+s.ReturnPath+"#mp_error=1");
         return Results.Redirect(Origin+s.ReturnPath+"#mp_code="+Uri.EscapeDataString(code)+"&mp_state="+Uri.EscapeDataString(state!));
     }
+    // Orders requires APP_USR credentials belonging to a test account, not the
+    // legacy TEST token family. The fixed, operator-verified test seller ID and
+    // independent provider identity assertion are mandatory before accepting it.
+    private static bool OrdersCredential(string? token)=>token is {Length:>=12 and <=4096}&&token.StartsWith("APP_USR-",StringComparison.Ordinal);
+    private async Task<bool> VerifyTestSeller(string token,string seller,CancellationToken ct)
+    {
+        if(!OrdersCredential(token)||ExpectedTestSeller is null||seller!=ExpectedTestSeller)return false;
+        using var req=new HttpRequestMessage(HttpMethod.Get,IdentityBase+"/users/me");
+        req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        var j=await Send(req,ct);
+        return j.ValueKind==JsonValueKind.Object&&NumericId(j,"id")==seller&&Str(j,"country_id")=="AR"
+            &&j.TryGetProperty("tags",out var tags)&&tags.ValueKind==JsonValueKind.Array
+            &&tags.EnumerateArray().Any(x=>x.ValueKind==JsonValueKind.String&&x.GetString()=="test_user");
+    }
     public async Task<IResult> Finish(HttpContext ctx,Guid clinic,PaymentOAuthInput input)
     {
         if(!Available(ctx,clinic))return Unavailable();
@@ -136,7 +151,7 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         try
         {
             using var req=new HttpRequestMessage(HttpMethod.Post,ProviderBase+"/oauth/token"){Content=JsonContent.Create(new {
-                client_id=ClientId,client_secret=ClientSecret,grant_type="authorization_code",code=input.Code,redirect_uri=Origin+CallbackPath,code_verifier=s.Verifier,test_token="true"})};
+                client_id=ClientId,client_secret=ClientSecret,grant_type="authorization_code",code=input.Code,redirect_uri=Origin+CallbackPath,code_verifier=s.Verifier})};
             var j=await Send(req,ctx.RequestAborted);
             // Log only a fixed reason and field shape. Never log the OAuth body,
             // token, seller ID, code, state, verifier, secret, or exception message.
@@ -148,25 +163,30 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
             var seller=NumericId(j,"user_id");var access=Str(j,"access_token");
             var mode=j.TryGetProperty("live_mode",out var modeValue)?modeValue.ValueKind:JsonValueKind.Undefined;
             var validSeller=seller is not null;
-            var validAccess=access is {Length:>=10 and <=4096};
+            var validAccess=OrdersCredential(access);
             long seconds=0;
             var validDuration=j.TryGetProperty("expires_in",out var duration)&&duration.ValueKind==JsonValueKind.Number&&
                 duration.TryGetInt64(out seconds)&&seconds>=60&&seconds<=31536000;
-            // Some test-account OAuth responses omit live_mode (observed with HTTP 200).
-            // Only accept omission when the response identifies the exact pre-verified
-            // test seller configured by the operator. Explicit live=true, null/string
-            // modes, missing pin for missing mode, and any pin mismatch remain denied.
+            // The OAuth live_mode flag refers to the credential family, not the
+            // verified account type. A bool or omitted flag is accepted only after
+            // the exact pinned seller has independently proven its test_user tag.
+            // Malformed flags, non-test sellers and legacy TEST grants fail closed.
             var pinned=ExpectedTestSeller;
             var pinMatches=pinned is not null&&seller==pinned;
-            var validMode=mode==JsonValueKind.False||(mode==JsonValueKind.Undefined&&pinMatches);
-            if(!validMode||(pinned is not null&&!pinMatches)||!validSeller||!validAccess||!validDuration)
+            var validMode=mode is JsonValueKind.False or JsonValueKind.True or JsonValueKind.Undefined;
+            if(!validMode||!pinMatches||!validSeller||!validAccess||!validDuration)
             {
                 logger.LogWarning("M11 OAuth diagnostic: response_rejected mode={ModeKind} seller_valid={SellerValid} access_valid={AccessValid} expires_valid={ExpiresValid} pin_configured={PinConfigured} pin_matches={PinMatches}",
                     mode,validSeller,validAccess,validDuration,pinned is not null,pinMatches);
                 return Failure();
             }
+            if(!await VerifyTestSeller(access!,seller!,ctx.RequestAborted))
+            {
+                logger.LogWarning("M11 OAuth diagnostic: test_seller_identity_not_verified");
+                return Failure();
+            }
             var expires=DateTimeOffset.UtcNow.AddSeconds(seconds-30);
-            var grant=Seal(JsonSerializer.Serialize(new TestGrant(access!,seller!,expires.ToUnixTimeSeconds())),Associated(clinic,seller!));
+            var grant=Seal(JsonSerializer.Serialize(new TestGrant(access!,seller!,expires.ToUnixTimeSeconds(),true)),Associated(clinic,seller!));
             var result=await OwnerRpc(ctx,clinic,"connect",seller:seller,seal:grant,expires:expires);
             logger.LogInformation("M11 OAuth diagnostic: grant_store status={StatusCode} valid_response={ValidResponse}",
                 (result as IStatusCodeHttpResult)?.StatusCode,Obj(result,out _));
