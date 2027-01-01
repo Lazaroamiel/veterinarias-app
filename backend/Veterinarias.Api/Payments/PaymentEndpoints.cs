@@ -300,7 +300,9 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
                 type="online",processing_mode="manual",capture_mode="automatic_async",
                 total_amount=Money(price),marketplace_fee=Money(fee),external_reference=orderId.ToString("D"),
                 payer=new {email="test@testuser.com"},expiration_time="PT"+minutes.ToString(CultureInfo.InvariantCulture)+"M",
-                // The optional item external_code is limited to 30 characters; the order UUID\n                // remains in external_reference and X-Idempotency-Key instead.\n                items=new[]{new {title="Consulta veterinaria - PRUEBA",quantity=1,unit_price=Money(price)}},
+                // The optional item external_code is limited to 30 characters; the order UUID
+                // remains in external_reference and X-Idempotency-Key instead.
+                items=new[]{new {title="Consulta veterinaria - PRUEBA",quantity=1,unit_price=Money(price)}},
                 config=new {online=new {success_url=back,failure_url=back,pending_url=back,auto_return="all"}}})};
             req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",grant.AccessToken);
             req.Headers.Add("X-Idempotency-Key",orderId.ToString("D"));
