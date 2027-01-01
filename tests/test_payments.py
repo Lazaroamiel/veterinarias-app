@@ -34,6 +34,7 @@ class Provider(FakeSupabase):
     def do_GET(self):
         if self.path=='/v1/orders/'+MP_ORDER:
             assert self.headers.get('Authorization')=='Bearer '+ACCESS
+            assert self.headers.get('x-test-token')=='true'
             self.reply(200,dict(self.order(),live_mode=Provider.payment_live,total_paid_amount='20000.00',last_updated_date=datetime.now(timezone.utc).isoformat(),status='processed',status_detail='accredited'))
         else:super().do_GET()
     def do_POST(self):
@@ -50,6 +51,7 @@ class Provider(FakeSupabase):
         token=self.headers.get('Authorization')
         if self.path=='/oauth/token':
             assert d['test_token']=='true' and d['code']=='test-code' and d['code_verifier']
+            assert self.headers.get('x-test-token') is None
             reply={'access_token': ACCESS,'user_id':Provider.oauth_seller,'expires_in':3600}
             if Provider.live is not None:reply['live_mode']=Provider.live
             self.reply(200,reply);return
@@ -57,6 +59,7 @@ class Provider(FakeSupabase):
             assert token=='Bearer '+ACCESS and d['marketplace_fee']=='1000.00' and d['total_amount']=='20000.00' and d['items'][0]['unit_price']=='20000.00'
             assert d['external_reference']==ORDER and d['type']=='online' and d['processing_mode']=='manual' and d['payer']['email']=='test@testuser.com'
             assert self.headers.get('X-Idempotency-Key')==ORDER and d['expiration_time'].startswith('PT')
+            assert self.headers.get('x-test-token')=='true'
             Provider.order_calls+=1
             self.reply(201,dict(self.order(),checkout_url=CHECKOUT,status='created'));return
         assert self.headers.get('apikey')==KEY
