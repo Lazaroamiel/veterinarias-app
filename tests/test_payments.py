@@ -27,6 +27,7 @@ class Provider(FakeSupabase):
     observed_status='processed'
     observed_detail='accredited'
     observed_paid='20000.00'
+    observed_transactions=None
     live=False
     oauth_seller=456
     identity_seller=456
@@ -50,6 +51,7 @@ class Provider(FakeSupabase):
             Provider.read_calls+=1
             payload=dict(self.order(),live_mode=Provider.payment_live,last_updated_date=datetime.now(timezone.utc).isoformat(),status=Provider.observed_status,status_detail=Provider.observed_detail)
             if Provider.observed_paid is not None:payload['total_paid_amount']=Provider.observed_paid
+            if Provider.observed_transactions is not None:payload['transactions']=Provider.observed_transactions
             self.reply(200,payload)
         else:super().do_GET()
     def do_POST(self):
@@ -103,7 +105,7 @@ class Provider(FakeSupabase):
         elif rpc=='m11_test_event':
             assert token is None
             if action=='grant': self.reply(200,{'sellerId':'456','sealedGrant':Provider.sealed});return
-            assert d['p_order_id']==ORDER and d['p_provider_order']==MP_ORDER and d['p_amount_cents']==2000000 and d['p_fee_cents']==100000 and d['p_paid_cents']==(0 if Provider.observed_paid in (None,'0.00') else 2000000) and d['p_status']==('created' if Provider.observed_status=='created' else 'approved')
+            assert d['p_order_id']==ORDER and d['p_provider_order']==MP_ORDER and d['p_amount_cents']==2000000 and d['p_fee_cents']==100000 and d['p_paid_cents']==(0 if Provider.observed_paid in (None,'0.00') else 2000000) and d['p_status']==('created' if Provider.observed_status=='created' else 'expired' if Provider.observed_status in ('canceled','expired','failed') else 'approved')
             if action=='record': Provider.record_calls+=1
             elif action=='reconcile': Provider.reconcile_calls+=1
             else:raise AssertionError(action)
@@ -174,6 +176,16 @@ def main():
             assert webhook(base)==503 and Provider.record_calls==0
             Provider.payment_live=False
             assert webhook(base)==200 and Provider.record_calls==1
+            # A terminal order without transactions may omit the paid amount; never infer approval.
+            for terminal in ('canceled','expired','failed'):
+                Provider.observed_status=terminal;Provider.observed_detail=terminal;Provider.observed_paid=None
+                assert webhook(base)==200
+            assert Provider.record_calls==4
+            Provider.observed_transactions={'payments':[{'id':'PAYTEST'}]}
+            assert webhook(base)==503 and Provider.record_calls==4
+            Provider.observed_transactions=None
+            Provider.observed_status='processed';Provider.observed_detail='accredited'
+            assert webhook(base)==503 and Provider.record_calls==4
         # The test seller pin is mandatory even before starting OAuth.
         without_pin={k:v for k,v in conf.items() if k!='ExpectedTestSellerId'}
         with patch.dict(os.environ,{'Payments__'+k:v for k,v in without_pin.items()}),api(url,KEY) as base:
