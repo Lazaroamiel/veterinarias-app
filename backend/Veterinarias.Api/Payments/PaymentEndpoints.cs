@@ -182,7 +182,36 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
     private static bool Expected(Exception e)=>e is HttpRequestException or TaskCanceledException or JsonException or CryptographicException or FormatException or ArgumentException or InvalidOperationException or OverflowException or KeyNotFoundException;
     private async Task<JsonElement> Send(HttpRequestMessage req,CancellationToken ct)
     {
-        using var response=await clients.CreateClient("mercado-pago").SendAsync(req,ct);response.EnsureSuccessStatusCode();
+        var isOrder=req.RequestUri?.AbsolutePath is string path && (path=="/v1/orders"||path.StartsWith("/v1/orders/",StringComparison.Ordinal));
+        // Explicit sandbox routing for Orders. The seller pin, OAuth mode and ORDTST
+        // validation still govern access; production payments remain disabled.
+        if(isOrder)req.Headers.Add("x-test-token","true");
+        using var response=await clients.CreateClient("mercado-pago").SendAsync(req,ct);
+        if(isOrder&&!response.IsSuccessStatusCode)
+        {
+            // Provider values are untrusted. Log only a fixed allowlist of API codes
+            // and the credential family; never log a body, token or unknown string.
+            var code="other";
+            try
+            {
+                using var error=JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ct));
+                var root=error.RootElement;
+                var candidates=new List<string?>();
+                if(root.ValueKind==JsonValueKind.Object)
+                {
+                    candidates.Add(Str(root,"error"));candidates.Add(Str(root,"code"));
+                    if(root.TryGetProperty("errors",out var errors)&&errors.ValueKind==JsonValueKind.Array)
+                        foreach(var item in errors.EnumerateArray().Take(10))
+                            if(item.ValueKind==JsonValueKind.Object)candidates.Add(Str(item,"code"));
+                }
+                code=candidates.FirstOrDefault(x=>x is "invalid_credentials" or "empty_required_header" or "invalid_token" or "unauthorized" or "unauthorized_payer_token" or "forbidden" or "invalid_order_type" or "invalid_properties" or "idempotency_key_already_used")??"other";
+            }
+            catch(JsonException){}
+            var token=req.Headers.Authorization?.Parameter;
+            var family=token?.StartsWith("APP_USR-",StringComparison.Ordinal)==true?"app_usr":token?.StartsWith("TEST-",StringComparison.Ordinal)==true?"test":"other";
+            logger.LogWarning("M11 Orders diagnostic: provider_status={ProviderStatus} code={Code} token_family={TokenFamily}",(int)response.StatusCode,code,family);
+        }
+        response.EnsureSuccessStatusCode();
         using var doc=JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ct));return doc.RootElement.Clone();
     }
     private static bool TestOrderId(string? id)=>id is not null&&Regex.IsMatch(id,@"\AORDTST[A-Z0-9]{26}\z",RegexOptions.CultureInvariant);
