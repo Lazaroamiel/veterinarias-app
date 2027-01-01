@@ -211,7 +211,7 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         {
             // Provider values are untrusted. Log only a fixed allowlist of API codes
             // and the credential family; never log a body, token or unknown string.
-            var code="other";
+            var code="other";var fields="none";
             try
             {
                 using var error=JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ct));
@@ -219,17 +219,20 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
                 var candidates=new List<string?>();
                 if(root.ValueKind==JsonValueKind.Object)
                 {
+                    var raw=root.GetRawText();
+                    fields=string.Join(",",new[]{"external_code","external_reference","expiration_time","marketplace_fee","total_amount","payer","email","auto_return","success_url","config","items","capture_mode","processing_mode"}.Where(field=>raw.Contains(field,StringComparison.OrdinalIgnoreCase)));
+                    if(fields.Length==0)fields="none";
                     candidates.Add(Str(root,"error"));candidates.Add(Str(root,"code"));
                     if(root.TryGetProperty("errors",out var errors)&&errors.ValueKind==JsonValueKind.Array)
                         foreach(var item in errors.EnumerateArray().Take(10))
                             if(item.ValueKind==JsonValueKind.Object)candidates.Add(Str(item,"code"));
                 }
-                code=candidates.FirstOrDefault(x=>x is "invalid_credentials" or "empty_required_header" or "invalid_token" or "unauthorized" or "unauthorized_payer_token" or "forbidden" or "invalid_order_type" or "invalid_properties" or "idempotency_key_already_used")??"other";
+                code=candidates.FirstOrDefault(x=>x is "invalid_credentials" or "empty_required_header" or "invalid_token" or "unauthorized" or "unauthorized_payer_token" or "forbidden" or "invalid_order_type" or "invalid_properties" or "idempotency_key_already_used" or "required_properties" or "unsupported_properties" or "property_value" or "property_type" or "invalid_email_for_sandbox" or "invalid_total_amount" or "order_items_total_amount_mismatch" or "invalid_header_value" or "minimum_items" or "maximum_items" or "bad_request")??"other";
             }
             catch(JsonException){}
             var token=req.Headers.Authorization?.Parameter;
             var family=token?.StartsWith("APP_USR-",StringComparison.Ordinal)==true?"app_usr":token?.StartsWith("TEST-",StringComparison.Ordinal)==true?"test":"other";
-            logger.LogWarning("M11 Orders diagnostic: provider_status={ProviderStatus} code={Code} token_family={TokenFamily}",(int)response.StatusCode,code,family);
+            logger.LogWarning("M11 Orders diagnostic: provider_status={ProviderStatus} code={Code} token_family={TokenFamily} fields={Fields}",(int)response.StatusCode,code,family,fields);
         }
         response.EnsureSuccessStatusCode();
         using var doc=JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ct));return doc.RootElement.Clone();
@@ -297,7 +300,7 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
                 type="online",processing_mode="manual",capture_mode="automatic_async",
                 total_amount=Money(price),marketplace_fee=Money(fee),external_reference=orderId.ToString("D"),
                 payer=new {email="test@testuser.com"},expiration_time="PT"+minutes.ToString(CultureInfo.InvariantCulture)+"M",
-                items=new[]{new {external_code=orderId.ToString("D"),title="Consulta veterinaria - PRUEBA",quantity=1,unit_price=Money(price)}},
+                // The optional item external_code is limited to 30 characters; the order UUID\n                // remains in external_reference and X-Idempotency-Key instead.\n                items=new[]{new {title="Consulta veterinaria - PRUEBA",quantity=1,unit_price=Money(price)}},
                 config=new {online=new {success_url=back,failure_url=back,pending_url=back,auto_return="all"}}})};
             req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",grant.AccessToken);
             req.Headers.Add("X-Idempotency-Key",orderId.ToString("D"));
