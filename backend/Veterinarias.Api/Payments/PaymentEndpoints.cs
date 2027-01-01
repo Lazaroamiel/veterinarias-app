@@ -25,6 +25,7 @@ public static class PaymentEndpoints
         clinic.MapPost("/connection/start", (Guid clinicId,HttpContext ctx,PaymentGateway mp) => mp.Start(ctx,clinicId));
         clinic.MapPost("/connection/finish", (Guid clinicId,PaymentOAuthInput input,HttpContext ctx,PaymentGateway mp) => mp.Finish(ctx,clinicId,input));
         clinic.MapGet("/appointments/{appointmentId:guid}", (Guid clinicId,Guid appointmentId,HttpContext ctx,PaymentGateway mp) => mp.Status(ctx,clinicId,appointmentId));
+        clinic.MapPost("/appointments/{appointmentId:guid}/refresh", (Guid clinicId,Guid appointmentId,HttpContext ctx,PaymentGateway mp) => mp.Refresh(ctx,clinicId,appointmentId));
         clinic.MapPost("/appointments/{appointmentId:guid}/checkout", (Guid clinicId,Guid appointmentId,PriceInput input,HttpContext ctx,PaymentGateway mp) => input.PriceCents is >=100 and <=100000000 ? mp.Checkout(ctx,clinicId,appointmentId,input.PriceCents.Value) : Task.FromResult<IResult>(Results.BadRequest()));
         app.MapGet("/api/payments/mercadopago/callback", (HttpContext ctx,PaymentGateway mp,string? code,string? state,string? error) => mp.Callback(ctx,code,state,error)).AllowAnonymous();
         app.MapPost("/api/payments/mercadopago/webhook", (HttpContext ctx,PaymentGateway mp) => mp.Webhook(ctx)).AllowAnonymous();
@@ -280,6 +281,25 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         if(!Available(ctx,clinic))return Unavailable();
         var r=await Order(ctx,clinic,appointment,"status");return Obj(r,out var j)?PublicOrder(j):r;
     }
+    // Explicit, authorized reconciliation. The browser cannot supply provider IDs,
+    // prices, seller credentials or statuses. Resolve the order through the scoped RPC.
+    public async Task<IResult> Refresh(HttpContext ctx,Guid clinic,Guid appointment)
+    {
+        if(!Available(ctx,clinic))return Unavailable();
+        var local=await Order(ctx,clinic,appointment,"status");
+        if(!Obj(local,out var item))return local;
+        var providerId=Str(item,"providerOrderId");
+        if(providerId is null)return PublicOrder(item);
+        if(!TestOrderId(providerId)||!Guid.TryParse(Str(item,"id"),out var reference))return Failure();
+        try
+        {
+            var recorded=await FetchAndRecord(providerId,ctx.RequestAborted,"reconcile",reference);
+            if(!Obj(recorded,out _))return Failure();
+            var updated=await Order(ctx,clinic,appointment,"status");
+            return Obj(updated,out var result)?PublicOrder(result):updated;
+        }
+        catch(Exception e) when(Expected(e)){return Failure();}
+    }
     public async Task<IResult> Checkout(HttpContext ctx,Guid clinic,Guid appointment,long expected)
     {
         if(!Available(ctx,clinic)||TenantHost.Slug(ctx) is null)return Unavailable(); // the family must use its canonical portal
@@ -354,31 +374,46 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         id=id.ToUpperInvariant();
         try
         {
-            var rpc=await Event("grant",ctx.RequestAborted);if(!Obj(rpc,out var grantItem))return rpc is IStatusCodeHttpResult st&&st.StatusCode==404?Results.Ok():Failure();
-            var grant=Grant(grantItem,Pilot!.Value);
-            using var req=new HttpRequestMessage(HttpMethod.Get,ProviderBase+"/v1/orders/"+id);
-            req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",grant.AccessToken);
-            var j=await Send(req,ctx.RequestAborted);
-            if(!VerifiedOrder(j,id,grant.Seller)||!Guid.TryParse(Str(j,"external_reference"),out var reference)||
-                Cents(j,"total_amount") is not long amount||amount is <100 or >100000000||
-                Cents(j,"marketplace_fee") is not long fee||fee<0||fee>amount||
-                Cents(j,"total_paid_amount") is not long paid||!DateTimeOffset.TryParse(Str(j,"last_updated_date"),out var date))return Failure();
-            var status=Str(j,"status");var detail=Str(j,"status_detail");
-            var mapped=status switch {
-                "created"=>"created",
-                "processed" when detail=="accredited"&&paid==amount=>"approved",
-                "processed"=>"review",
-                "processing" or "action_required"=>"processing",
-                "failed" or "canceled" or "expired"=>"expired",
-                "refunded" or "charged_back"=>"review",
-                _=>null};
-            if(mapped is null)return Failure();
-            // For any terminal or ambiguous state with funds, flag review instead of reopening checkout.
-            if((mapped is "expired" or "created")&&paid>0)mapped="review";
-            var recorded=await Event("record",ctx.RequestAborted,reference,grant.Seller,id,amount,fee,paid,"ARS",mapped,date);
+            var recorded=await FetchAndRecord(id,ctx.RequestAborted,"record");
             if(Obj(recorded,out _))return Results.Ok();
             return recorded is IStatusCodeHttpResult result&&result.StatusCode==404?Results.Ok():Failure();
         }
         catch(Exception e) when(Expected(e)){return Failure();}
     }
+    // Shared verification for signed webhooks and authorized reconciliation.
+    private async Task<IResult> FetchAndRecord(string id,CancellationToken ct,string source,Guid? expectedReference=null)
+    {
+        if(!TestOrderId(id)||source is not ("record" or "reconcile"))return Failure();
+        var rpc=await Event("grant",ct);
+        if(!Obj(rpc,out var grantItem))return rpc is IStatusCodeHttpResult st&&st.StatusCode==404?Results.NotFound():Failure();
+        var grant=Grant(grantItem,Pilot!.Value);
+        using var req=new HttpRequestMessage(HttpMethod.Get,ProviderBase+"/v1/orders/"+id);
+        req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",grant.AccessToken);
+        var j=await Send(req,ct);
+        if(!VerifiedOrder(j,id,grant.Seller)||!Guid.TryParse(Str(j,"external_reference"),out var reference)||
+            (expectedReference.HasValue&&reference!=expectedReference.Value)||
+            Cents(j,"total_amount") is not long amount||amount is <100 or >100000000||
+            Cents(j,"marketplace_fee") is not long fee||fee<0||fee>amount||
+            Cents(j,"total_paid_amount") is not long paid||!DateTimeOffset.TryParse(Str(j,"last_updated_date"),out var date))
+        {
+            logger.LogWarning("M11 payment reconciliation: provider_order_validation_failed");
+            return Failure();
+        }
+        var status=Str(j,"status");var detail=Str(j,"status_detail");
+        var mapped=status switch {
+            "created"=>"created",
+            "processed" when detail=="accredited"&&paid==amount=>"approved",
+            "processed"=>"review",
+            "processing" or "action_required"=>"processing",
+            "failed" or "canceled" or "expired"=>"expired",
+            "refunded" or "charged_back"=>"review",
+            _=>null};
+        if(mapped is null)return Failure();
+        // For any terminal or ambiguous state with funds, flag review instead of reopening checkout.
+        if((mapped is "expired" or "created")&&paid>0)mapped="review";
+        var recorded=await Event(source,ct,reference,grant.Seller,id,amount,fee,paid,"ARS",mapped,date);
+        logger.LogInformation("M11 verified payment status: source={Source} state={State} persisted={Persisted}",source,mapped,Obj(recorded,out _));
+        return recorded;
+    }
+
 }
