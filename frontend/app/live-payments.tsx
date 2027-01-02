@@ -6,15 +6,15 @@ import { platformRequest as request } from "../lib/platform-api";
 const base=(id:string)=>"/api/clinics/"+id+"/live-payments";
 const money=(c:number)=>new Intl.NumberFormat("es-AR",{style:"currency",currency:"ARS"}).format(c/100);
 const message=(e:unknown)=>e instanceof Error?e.message:"Operación no disponible.";
-type Settings={connected:boolean;priceCents:number|null;feeBps:number};
+type Settings={connected:boolean;priceCents:number|null;feeBps:number;paymentEnabled?:boolean;approvalPending?:boolean;approved?:boolean;sellerId?:string|null};
 type Order={status:"unpaid"|"creating"|"checkout"|"processing"|"approved"|"review"|"expired";amountCents:number|null;available:boolean;url:string|null;expiresAt:string|null};
 const statuses:Record<Order["status"],string>={unpaid:"Sin pago real",creating:"Orden en revisión",checkout:"Pendiente de pago real",processing:"Procesando pago real",approved:"Pago real aprobado",review:"Requiere revisión",expired:"Orden cerrada o vencida"};
 export function useLivePayments(token:string,cid:string){
-  const [enabled,setEnabled]=useState(false);
+  const [enabled,setEnabled]=useState({enabled:false,paymentsEnabled:false});
   useEffect(()=>{
-    const c=new AbortController();setEnabled(false);
-    if(cid)request<{enabled:boolean}>(token,base(cid)+"/availability","GET",undefined,c.signal)
-      .then(x=>{if(!c.signal.aborted)setEnabled(x.enabled===true)}).catch(()=>{});
+    const c=new AbortController();setEnabled({enabled:false,paymentsEnabled:false});
+    if(cid)request<{enabled:boolean;paymentsEnabled?:boolean}>(token,base(cid)+"/availability","GET",undefined,c.signal)
+      .then(x=>{if(!c.signal.aborted)setEnabled({enabled:x.enabled===true,paymentsEnabled:x.enabled===true&&x.paymentsEnabled!==false})}).catch(()=>{});
     return()=>c.abort();
   },[token,cid]);
   return enabled;
@@ -75,16 +75,17 @@ export function LivePaymentSettings({token,clinicId}:{token:string;clinicId:stri
   }
   return <><section className="schedule-panel">
     <h2><CreditCard size={19}/> Mercado Pago — cobros reales</h2>
-    <p className="notice">Piloto restringido: se utilizará dinero real. Solo una operación de hasta $1.000 ARS para el comprador autorizado.</p>
-    {data&&<><p>{data.connected?"Cuenta real conectada.":"Cuenta real aún no conectada."} Comisión solicitada: {data.feeBps/100}%.</p>
-      <button className="secondary" type="button" disabled={busy} onClick={connect}>{data.connected?"Reconectar vendedor real":"Conectar vendedor real"}</button>
+    <p className="notice">{data?.paymentEnabled===false?"Vinculación de vendedor. Los cobros reales están deshabilitados.":"Piloto restringido: se utilizará dinero real. Solo una operación de hasta $1.000 ARS para el comprador autorizado."}</p>
+    {data&&<><p>{data.approved?"Vendedor aprobado; cobros deshabilitados.":data.approvalPending?"Cuenta autorizada, pendiente de aprobación.":data.connected?"Cuenta real conectada.":"Cuenta real aún no conectada."} Comisión solicitada: {data.feeBps/100}%.</p>
+      {!data.approved&&<button className="secondary" type="button" disabled={busy} onClick={connect}>{data.connected||data.approvalPending?"Reconectar vendedor real":"Conectar vendedor real"}</button>}
+      {data.paymentEnabled!==false&&<>
       <form className="platform-inline-form" onSubmit={save}>
         <label htmlFor="mp-live-price">Importe de consulta real (ARS)<input id="mp-live-price" type="number" step="0.01" min={1} max={1000} required value={amount} onChange={e=>setAmount(e.target.value)}/></label>
         <button type="submit" className="primary short" disabled={busy}>Guardar importe real</button>
-      </form>
+      </form></>}
     </>}
     {error&&<p className="error" role="alert">{error} <button className="secondary" onClick={()=>{setError("");void load()}}>Actualizar</button></p>}
-  </section><LivePaymentHistory key={clinicId} token={token} clinicId={clinicId}/></>
+  </section>{data&&data.paymentEnabled!==false&&<LivePaymentHistory key={clinicId} token={token} clinicId={clinicId}/>}</>
 }
 function safeCheckout(url:string|null){
   if(!url)return false;
