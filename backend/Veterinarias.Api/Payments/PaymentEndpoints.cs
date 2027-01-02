@@ -19,6 +19,7 @@ public static class PaymentEndpoints
     {
         var clinic = app.MapGroup("/api/clinics/{clinicId:guid}/payments").RequireAuthorization();
         clinic.MapGet("/availability", (Guid clinicId,HttpContext ctx,PaymentGateway mp) => Results.Ok(new {enabled=mp.Available(ctx,clinicId)}));
+        clinic.MapGet("/history", (Guid clinicId,HttpContext ctx,PaymentGateway mp) => mp.History(ctx,clinicId));
         clinic.MapGet("/settings", (Guid clinicId,HttpContext ctx,PaymentGateway mp) => mp.Owner(ctx,clinicId,"status"));
         clinic.MapPut("/settings", (Guid clinicId,PriceInput input,HttpContext ctx,PaymentGateway mp) =>
             input.PriceCents is >=100 and <=100000000 ? mp.Owner(ctx,clinicId,"price",input.PriceCents) : Task.FromResult<IResult>(Results.BadRequest()));
@@ -99,6 +100,8 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         db.Call(ctx,"m11_test_owner",new {p_clinic_id=cid,p_action=action,p_proof=Proof,p_price_cents=price,p_seller=seller,p_sealed=seal,p_expires=expires},"object");
     public Task<IResult> Owner(HttpContext ctx,Guid clinic,string action,long? price=null)=>
         Available(ctx,clinic)?OwnerRpc(ctx,clinic,action,price):Task.FromResult(Unavailable());
+    public Task<IResult> History(HttpContext ctx,Guid clinic)=>
+        Available(ctx,clinic)?db.Call(ctx,"m11_test_history",new {p_clinic_id=clinic,p_proof=Proof},"object"):Task.FromResult(Unavailable());
     private Task<IResult> Order(HttpContext ctx,Guid cid,Guid aid,string action,Guid? order=null,string? providerOrder=null,string? url=null,long? expected=null)=>
         db.Call(ctx,"m11_test_order",new {p_clinic_id=cid,p_appointment_id=aid,p_action=action,p_proof=Proof,p_order_id=order,p_provider_order=providerOrder,p_url=url,p_expected_cents=expected},"object");
     public async Task<IResult> Start(HttpContext ctx,Guid clinic)

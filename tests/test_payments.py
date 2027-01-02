@@ -85,6 +85,9 @@ class Provider(FakeSupabase):
         if rpc=='m10_portal_branding':
             self.reply(200,{'clinicId':CID,'isWhiteLabel':True,'displayName':'QA','portalSlug':'test-clinic-abcdef123456'});return
         assert d['p_proof']==PROOF and d['p_clinic_id']==CID
+        if rpc=='m11_test_history':
+            if token!='Bearer admin':self.reply(403,{});return
+            self.reply(200,{'orders':[],'hasMore':False});return
         action=d['p_action']
         if rpc=='m11_test_owner':
             if token!='Bearer admin':self.reply(403,{});return
@@ -125,12 +128,16 @@ def main():
     try:
         with api(url,KEY) as base:
             assert request(base,p+'/availability',token='client',host=HOST)==(200,{'enabled':False})
+            assert request(base,p+'/history',token='admin',host=HOST)[0]==503
             assert request(base,p+'/appointments/'+APPT+'/checkout','POST','client',{'priceCents':2000000},host=HOST)[0]==503
         conf={'Mode':'test','TestClinicId':CID,'Origin':'https://'+HOST,'BackendProof':PROOF,'WebhookSecret':SECRET,
             'EncryptionKey':base64.b64encode(b'a'*32).decode(),'ClientId':'test-client','ClientSecret':'fake-secret','DevelopmentApiBase':url,'ExpectedTestSellerId':'456'}
         with patch.dict(os.environ,{'Payments__'+k:v for k,v in conf.items()}),api(url,KEY) as base:
             def call(path,method='GET',token='admin',body=None):return request(base,p+path,method,token,body,host=HOST)
             assert call('/availability')[1]['enabled'] is True
+            assert call('/history')==(200,{'orders':[],'hasMore':False})
+            assert call('/history',token='client')[0]==403
+            assert request(base,PORTAL+'/api/clinics/'+OTHER+'/payments/history',token='admin',host=HOST)[0]==403
             assert call('/connection/start','POST','client')[0]==403
             assert request(base,PORTAL+'/api/clinics/'+OTHER+'/payments/settings',token='admin',host=HOST)[0]==403
             code,state=call('/connection/start','POST')[1]['url'],None
