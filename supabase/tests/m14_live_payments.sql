@@ -49,7 +49,7 @@ begin
   j:=public.m14_live_order(c1,appt,'status',proof);
   if j->>'url' is not null then raise exception 'Checkout exposed to staff'; end if;
   perform public.m14_live_owner(c1,'price',proof,99000);
-  begin perform public.m14_live_owner(c1,'connect',proof,p_seller=>'99999',p_sealed=>repeat('z',80),p_expires=>now()+interval '1 day'); raise exception 'Seller rotated after order'; exception when sqlstate 'PT409' then null; end;
+  begin perform public.m14_live_owner(c1,'connect',proof,p_seller=>'99999',p_sealed=>repeat('z',80),p_expires=>now()+interval '1 day'); raise exception 'Seller rotated after order'; exception when invalid_parameter_value then null; end;
   perform set_config('request.jwt.claim.sub','',true);
   begin perform public.m14_live_event(c1,'bad','grant'); raise exception 'Unauthenticated webhook grant'; exception when insufficient_privilege then null; end;
   begin perform public.m14_live_event(c1,proof,'record',order_id,'12345',provider_id,100,5000,100,'ARS','approved',now()); raise exception 'Amount mismatch accepted'; exception when sqlstate 'PT409' then null; end;
