@@ -67,7 +67,20 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
   useEffect(()=>{
     if(!context)return;
     const hash=new URLSearchParams(window.location.hash.slice(1));
-    if(hash.has("mp_code")||hash.has("mp_error")){
+    if(hash.has("mp_live_code")||hash.has("mp_live_error")){
+      const raw=sessionStorage.getItem("vet-mp-live-pending");
+      window.history.replaceState({}, "", window.location.pathname+window.location.search);
+      sessionStorage.removeItem("vet-mp-live-pending");
+      try{
+        const pending=JSON.parse(raw??"null") as {clinicId:string;state:string;returnPath:string}|null;
+        const normalize=(s:string)=>s.replace(/\/$/,"");
+        if(!pending||hash.has("mp_live_error")||hash.get("mp_live_state")!==pending.state||!hash.get("mp_live_code")||
+          normalize(pending.returnPath)!==normalize(window.location.pathname)||!context.memberships.some(m=>m.clinicId===pending.clinicId&&m.role==="owner"))throw new Error("No se completó la conexión real de Mercado Pago.");
+        setClinicId(pending.clinicId);setBusy(true);
+        request(token,"/api/clinics/"+pending.clinicId+"/live-payments/connection/finish","POST",{code:hash.get("mp_live_code"),state:pending.state})
+          .then(()=>{setNotice("Mercado Pago real conectado.");setSection("agenda")}).catch(e=>setError(message(e))).finally(()=>setBusy(false));
+      }catch(e){setError(message(e))}
+    }else if(hash.has("mp_code")||hash.has("mp_error")){
       const raw=sessionStorage.getItem("vet-mp-test-pending");
       window.history.replaceState({}, "", window.location.pathname+window.location.search);
       sessionStorage.removeItem("vet-mp-test-pending");
@@ -80,6 +93,9 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
         request(token,"/api/clinics/"+pending.clinicId+"/payments/connection/finish","POST",{code:hash.get("mp_code"),state:pending.state})
           .then(()=>{setNotice("Mercado Pago de prueba conectado.");setSection("agenda")}).catch(e=>setError(message(e))).finally(()=>setBusy(false));
       }catch(e){setError(message(e))}
+    }else if(new URLSearchParams(window.location.search).get("paymentLive")==="return"){
+      window.history.replaceState({}, "", window.location.pathname);
+      if(context.memberships.some(m=>m.role==="client")){setSection("appointments");setNotice("Volviste del checkout real. Consultá el estado del cobro; el regreso no confirma un pago.")}
     }else if(new URLSearchParams(window.location.search).get("paymentTest")==="return"){
       // Provider query parameters never confirm a payment. Only the webhook can do that.
       window.history.replaceState({}, "", window.location.pathname);
