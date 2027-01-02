@@ -76,7 +76,7 @@ function Directory({token,home,onNavigate}: {token:string;home:boolean;onNavigat
       <button type="button" className="platform-metric" onClick={()=>selectStatus("active")} aria-pressed={status==="active"}><span className="action-icon"><CheckCircle2 size={21}/></span><span><small>Activas</small><strong>{stats?.active ?? "—"}</strong></span></button>
       <button type="button" className="platform-metric" onClick={()=>selectStatus("inactive")} aria-pressed={status==="inactive"}><span className="action-icon"><Clock size={21}/></span><span><small>Inactivas</small><strong>{stats?.inactive ?? "—"}</strong></span></button>
     </div>
-    {home&&<BillingPlans token={token}/>}
+    {home&&<><SellerReview token={token}/><BillingPlans token={token}/></>}
     <section className="schedule-panel platform-directory">
       <div className="platform-section-heading"><div><h2>Directorio de veterinarias</h2><p className="schedule-meta">{page ? `${page.total} resultado${page.total===1?"":"s"}` : "Consultá las cuentas de la plataforma."}</p></div><button type="button" className="secondary platform-icon-button" title="Actualizar directorio" aria-label="Actualizar directorio" onClick={()=>setVersion(n=>n+1)}><RefreshCw size={18}/></button></div>
       <div className="platform-toolbar">
@@ -186,4 +186,28 @@ function BillingPlans({token}:{token:string}){
     </form>)}
     <ErrorText error={error}/>{notice&&<p role="status">{notice}</p>}
   </Panel>
+}
+
+type SellerReviewStatus={enabled:boolean;clinicId:string;revision:string|null;sellerId:string|null;approvalPending:boolean;approved:boolean;expiresAt:string|null};
+function SellerReview({token}:{token:string}){
+  const [data,setData]=useState<SellerReviewStatus|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const path="/api/platform/live-payments/review";
+  async function load(){try{setData(await platformRequest<SellerReviewStatus>(token,path));setError("")}catch(e){setError(message(e))}}
+  useEffect(()=>{void load()},[token]);
+  async function approve(){
+    if(!data?.revision||!data.sellerId||!data.approvalPending||busy)return;
+    if(!window.confirm("¿Aprobar el vendedor "+data.sellerId+" para la clínica "+data.clinicId+"? Los cobros seguirán deshabilitados."))return;
+    setBusy(true);setError("");
+    try{setData(await platformRequest<SellerReviewStatus>(token,path,"POST",{revision:data.revision,sellerId:data.sellerId}))}
+    catch(e){setError(message(e))}finally{setBusy(false)}
+  }
+  if(!data?.enabled&&!error)return null;
+  return <section className="schedule-panel"><h2>Vinculación de Mercado Pago real</h2>
+    <p>La aprobación no habilita cobros. Se requiere configurar el comprador del piloto por separado.</p>
+    {data?.enabled&&<><p>Clínica: {data.clinicId}</p><p>{data.approved?"Vendedor aprobado":data.approvalPending?"Pendiente de aprobación":"Sin autorización vigente"}{data.sellerId?" · ID "+data.sellerId:""}</p>
+    {data.expiresAt&&<p>Vencimiento: {date(data.expiresAt)}</p>}
+    {data.approvalPending&&<button className="primary short" disabled={busy} onClick={()=>void approve()}>Aprobar vendedor</button>}</>}
+    <button className="secondary" disabled={busy} onClick={()=>void load()}>Actualizar</button>
+    {error&&<p role="alert" className="error">{error}</p>}
+  </section>
 }
