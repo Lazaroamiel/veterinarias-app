@@ -73,8 +73,8 @@ declare a record; role_name text; r public.appointments%rowtype; s public.appoin
   t public.payment_live_settings%rowtype; o public.payment_live_orders%rowtype; fee integer; family boolean;
 begin
   if not public.m14_live_authorized(p_clinic_id,p_proof) then raise exception 'Pilot unavailable' using errcode='42501'; end if;
-  if not exists(select 1 from public.payment_live_config c join public.payment_live_settings t on t.clinic_id=c.clinic_id
-      where c.clinic_id=p_clinic_id and c.buyer_id is not null and c.expected_seller=t.seller_id)
+  if not exists(select 1 from public.payment_live_config c join public.payment_live_settings live_settings on live_settings.clinic_id=c.clinic_id
+      where c.clinic_id=p_clinic_id and c.buyer_id is not null and c.expected_seller=live_settings.seller_id)
     then raise exception 'Pilot not approved' using errcode='42501'; end if;
   select * into a from public.m03_actor();
   if not found then raise exception 'Verified actor required' using errcode='42501'; end if;
