@@ -27,6 +27,7 @@ builder.Services.AddScoped<MeetGateway>();
 builder.Services.AddHttpClient("mercado-pago",client=>client.Timeout=TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler {AllowAutoRedirect=false});
 builder.Services.AddScoped<PaymentGateway>();
+builder.Services.AddScoped<LivePaymentGateway>();
 builder.Services.AddAuthentication("Supabase")
     .AddScheme<AuthenticationSchemeOptions, SupabaseAuthenticationHandler>("Supabase", _ => {});
 builder.Services.AddAuthorizationBuilder()
@@ -79,6 +80,7 @@ app.MapClinicalEndpoints();
 app.MapAppointmentEndpoints();
 app.MapMeetEndpoints();
 app.MapPaymentEndpoints();
+app.MapLivePaymentEndpoints();
 app.MapStoreEndpoints();
 app.MapOrderEndpoints();
 app.Run();
