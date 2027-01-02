@@ -97,6 +97,10 @@ Cada clínica recibe un `portalSlug` único, inmutable aunque cambie de nombre. 
 - Configurar en Supabase Authentication → URL Configuration los destinos de correo/recuperación del dominio central y del patrón `https://veterinarias-app.onrender.com/v/**`. Mantener también los dominios personalizados autorizados cuando se incorporen.
 - Desplegar M09 y M10 en orden y el backend/frontend de forma coordinada; no publicar M09 aislado si aún no hay dominios de clientes activos.
 
+### M11-B — Historial administrativo del piloto
+
+- Aplicar `20270102000100_m11_test_payment_history.sql` después de las migraciones previas M11. El dueño de la única clínica de prueba puede ver las últimas 50 órdenes, estado, importe, comisión solicitada y recepción real de webhook. No muestra credenciales, enlace de checkout ni datos clínicos. No confirma cobros ni demuestra liquidación de comisiones.
+
 ### M11-A — Piloto Mercado Pago, solo en ambiente de prueba
 
 Checkout Pro (API de Orders) con reparto 1:1 (OAuth del vendedor + marketplace_fee en ARS). Se mantiene separado de la atención: la aprobación de un pago de prueba **no confirma turnos, no habilita videollamadas ni modifica historias**. La configuración está deshabilitada por defecto. El piloto opera en **una única clínica de prueba** sobre su portal gratuito canónico; no usar datos ni cuentas reales.
