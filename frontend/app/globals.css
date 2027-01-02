@@ -493,6 +493,8 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
   .platform-metric { gap:10px;padding:14px; }
   .platform-metric .action-icon { width:35px;height:35px; }
   .platform-metric strong { font-size:24px; }
+}
+@media(max-width:960px) {
   .platform-table { min-width:0; }
   .platform-table thead { display:none; }
   .platform-table tbody { display:grid;gap:10px; }
@@ -570,7 +572,7 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
 .live-agenda-toolbar .schedule-fields { flex:1 1 180px; min-width:0; grid-template-columns:minmax(0,1fr); margin:0; }
 .live-agenda-toolbar button { flex:0 1 auto; }
 .live-turn-form fieldset { border:0; padding:0; min-width:0; }
-.live-turn-form > button { margin-right:10px; margin-top:12px; }
+
 .live-turn-card { min-width:0; overflow-wrap:anywhere; display:grid; gap:6px; }
 .live-turn-card p { margin:0; display:flex; align-items:center; gap:5px; }
 .live-turn-tag { border-radius:999px; padding:5px 9px; font-size:11px; line-height:1.2; font-weight:650; color:var(--muted); background:var(--bg); max-width:100%; overflow-wrap:anywhere; }
@@ -624,3 +626,97 @@ button.booking-slot[aria-pressed="true"] { border-color: var(--accent); backgrou
 .store-quantity { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
 .store-quantity label { display:flex; align-items:center; gap:.4rem; }
 .store-quantity input { width:5rem; min-width:0; }
+
+/* Shared controls and workspace navigation */
+select, textarea { font: inherit; color: inherit; }
+.primary.short, .patient-list-entry button { justify-content: center; white-space: normal; }
+.primary svg, .secondary svg, .avatar, .brand-mark, .role-icon { flex-shrink: 0; }
+.sidebar { overflow-y: auto; }
+.workspace-account, .account, .account > span:last-child { min-width: 0; }
+.workspace-account { max-width: 65%; }
+.account small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pet-form-actions, form .platform-actions, .schedule-actions { align-items: stretch; }
+.pet-form-actions, form .platform-actions { justify-content: center; }
+.pet-form-actions button, .schedule-actions button, .platform-actions button,
+.platform-inline-form button, .store-tabs button, .store-toolbar button,
+.live-agenda-toolbar button, .platform-search button, .plan-form button {
+  margin-block: 0;
+  padding-block: 9px;
+  min-height: 44px;
+}
+.pet-form-actions button, .schedule-actions button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; }
+form .platform-actions button { font-size: 15px; }
+.schedule-panel > h2 + p { margin-top: 6px; line-height: 1.5; }
+.store-search input { height: 44px; }
+.store-product-bottom { flex-wrap: wrap; }
+.live-member-shell .pet-form-grid > button { grid-column: 1 / -1; justify-self: center; }
+.live-member-shell .schedule-fields:has(> select) { grid-template-columns: minmax(0,1fr); gap: 6px; }
+.live-member-shell .schedule-fields.patient-search { grid-template-columns: minmax(0,1fr) auto; gap: 6px 10px; }
+.live-member-shell .patient-search label { grid-column: 1 / -1; }
+.live-member-shell .schedule-fields > label:first-child { margin: 0; }
+.live-member-shell .schedule-fields select { font-size: 15px; font-weight: 400; }
+.live-member-shell .patient-search button { min-height: 44px; }
+.live-member-shell .action-card { min-height: 170px; }
+.live-member-shell .action-grid + .schedule-panel { margin-top: 16px; }
+
+/* Keep the pet details together and group the actions independently. */
+.family-pet { justify-content: flex-start; }
+.family-pet > div:first-of-type, .live-member-shell .patient-profile > div { flex: 1 1 165px; }
+.family-pet .record-actions { justify-content: center; }
+.live-member-shell .patient-profile > div > button { margin-top: 12px; }
+.live-member-shell .pet-list p { line-height: 1.5; }
+
+/* Subscription drafts */
+.plan-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  align-items: end;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 18px;
+}
+.plan-form h3, .plan-features, .plan-form button { grid-column: 1 / -1; }
+.plan-form h3 { margin: 0; font-size: 17px; }
+.plan-form label { display: grid; gap: 6px; margin: 0; min-width: 0; }
+.plan-form input, .plan-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 400;
+  min-height: 44px;
+  resize: vertical;
+}
+.plan-form button { justify-self: center; }
+
+@media (max-width: 800px) {
+  .sidebar nav { flex-wrap: wrap; justify-content: center; }
+  .sidebar .nav-button { margin: 0; min-height: 44px; justify-content: center; }
+  .workspace-header { height: auto; min-height: 58px; padding-block: 6px; overflow-wrap: anywhere; }
+  .live-member-shell .action-card { min-height: 152px; }
+
+  .intro > .primary.short:not(.pets-add), .store-toolbar > .primary.short { width: 100%; }
+  .platform-table td:last-child button { justify-content: center; }
+  .family-pet .record-actions { flex-basis: 100%; }
+  .family-pet .record-actions button { flex: 1 1 auto; }
+}
+@media (max-width: 520px) {
+  .plan-form input, .plan-form textarea, .live-member-shell .schedule-fields select,
+  .login-panel input, .store-search input, .live-member-shell .pet-form-grid input { font-size: 16px; }
+  .platform-actions:has(> span) > span { flex-basis: 100%; text-align: center; }
+  .platform-pagination { justify-content: center; }
+  .store-tabs button { flex: 1; }
+  .store-search { flex-basis: 100%; }
+  .live-member-shell .pet-form-grid > button, .plan-form button { width: 100%; }
+}
+
+@media (max-width: 499px) {
+  .sidebar nav:has(> :nth-child(4):last-child) .nav-button { flex: 1 1 45%; }
+  .action-grid .action-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (min-width: 1220px) {
+  .action-grid:has(> :nth-child(5):last-child) { grid-template-columns: repeat(5, minmax(0,1fr)); }
+}

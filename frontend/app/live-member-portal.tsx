@@ -135,7 +135,7 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
         {!branding?.isWhiteLabel&&!staff.length&&<section className="schedule-panel"><h2>Acceso de clientes</h2><p>Ingresá desde el enlace de tu veterinaria para registrarte, cargar mascotas y solicitar turnos. Este sitio central no muestra un directorio de clínicas.</p></section>}
       </>:current.id==="products"?<StoreCatalog key="manage" token={token} clinics={storeManagers} manage userId={context.userId}/>:current.id==="store"?<StoreCatalog key="browse" token={token} clinics={memberClinics} manage={false} userId={context.userId}/>:current.id==="pets"?<FamilyPets token={token}/>:current.id==="patients"&&selected?<>
         <div className="intro"><div><h1>Pacientes</h1><p>Mascotas registradas en tu veterinaria.</p></div></div>
-        <div className="schedule-panel schedule-fields"><label htmlFor="m05-clinic">Veterinaria</label><select id="m05-clinic" value={selected.clinicId} onChange={e=>setClinicId(e.target.value)}>{staff.map(m=><option key={m.clinicId} value={m.clinicId}>{m.clinicName} · {labels[m.role]}</option>)}</select></div>
+        <div className="schedule-panel schedule-fields"><label htmlFor="m05-clinic">Veterinaria</label><select id="m05-clinic" value={selected.clinicId} onChange={e=>setClinicId(e.target.value)}>{staff.map(m=><option key={m.clinicId} value={m.clinicId}>{m.clinicName}</option>)}</select><p className="field-help">{labels[selected.role]}</p></div>
         <ClinicPatients key={selected.clinicId} token={token} clinicId={selected.clinicId} clinical={["owner","veterinarian"].includes(selected.role)}/>
       </>:current.id==="appointments"?<FamilyAppointments key="all" token={token} clinics={memberClinics} onPets={()=>setSection("pets")}/>:current.id==="agenda"?<StaffAgenda token={token} clinics={staff} initialClinicId={clinicId}/>:current.id==="consultations"?<FamilyAppointments key="virtual" token={token} clinics={memberClinics} onPets={()=>setSection("pets")} virtualOnly/>:<><div className="intro"><h1>{current.label}</h1></div><p className="notice">Este módulo aún no está conectado.</p></>}
       </>}
@@ -202,9 +202,11 @@ function FamilyPets({token}:{token:string}) {
       <div className="pet-form-actions"><button className="primary short" disabled={busy} type="submit">Guardar mascota</button><button type="button" className="secondary" disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button></div>
     </form>}
     {loading?<p role="status">Cargando mascotas…</p>:data?.items.length?<ul className="pet-list">{data.items.map(p=><li key={p.id} className="schedule-panel">
-      <div className="patient-list-entry"><span className="action-icon"><PawPrint size={24}/></span><div><h2>{p.name}</h2><p>{facts(p)}</p><p>Enfermedades preexistentes: {p.preexistingConditions?"Sí":"No"}</p></div>
-      <button className="secondary" disabled={busy} onClick={()=>start(p)}>Editar</button><button className="secondary record-danger" disabled={busy} onClick={()=>{if(window.confirm("¿Archivar a "+p.name+"? Dejará de mostrarse en esta veterinaria."))void mutate("/api/pets/"+p.id,"DELETE",undefined,"Mascota archivada.",()=>{setEdit(null);if(data.items.length===1&&offset>0)setOffset(offset-PAGE_SIZE)})}}>Archivar</button></div>
+      <div className="patient-list-entry family-pet"><span className="action-icon"><PawPrint size={24}/></span><div><h2>{p.name}</h2><p>{facts(p)}</p><p>Enfermedades preexistentes: {p.preexistingConditions?"Sí":"No"}</p></div>
+      <div className="record-actions">
+      <button className="secondary" disabled={busy} onClick={()=>start(p)}>Editar</button><button className="secondary record-danger" disabled={busy} onClick={()=>{if(window.confirm("¿Archivar a "+p.name+"? Dejará de mostrarse en esta veterinaria."))void mutate("/api/pets/"+p.id,"DELETE",undefined,"Mascota archivada.",()=>{setEdit(null);if(data.items.length===1&&offset>0)setOffset(offset-PAGE_SIZE)})}}>Archivar</button>
       <button className="secondary" onClick={()=>setHistory(history===p.id?null:p.id)} aria-expanded={history===p.id}>Ver historia clínica</button>
+      </div></div>
       {history===p.id&&<ClinicalHistory key={p.id} token={token} petId={p.id} petName={p.name} onClose={()=>setHistory(null)}/>}
     </li>)}</ul>:data&&!edit?<section className="empty module"><span className="empty-icon"><PawPrint size={32}/></span><h2>Todavía no hay mascotas cargadas</h2><p>Agregá tu primera mascota.</p></section>:null}
     <Pagination data={data} offset={offset} change={setOffset} busy={busy||loading}/>

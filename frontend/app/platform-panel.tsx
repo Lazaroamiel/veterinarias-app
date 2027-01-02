@@ -175,13 +175,13 @@ function BillingPlans({token}:{token:string}){
     catch(e){setError(message(e))}finally{setBusy(false)}
   }
   return <Panel title="Planes de suscripción"><p className="field-help">Configurá precios y comisiones por plan. Los tres planes están desactivados; guardar no cobra ni crea suscripciones.</p>
-    {plans.map(p=><form key={p.code+JSON.stringify(p)} className="platform-inline-form" onSubmit={e=>void save(e,p)}>
+    {plans.map(p=><form key={p.code+JSON.stringify(p)} className="plan-form" onSubmit={e=>void save(e,p)}>
       <h3>{p.name} · Borrador</h3>
       <label>Nombre <input name="name" required maxLength={80} defaultValue={p.name}/></label>
       <label>Abono mensual (ARS) <input name="monthly" type="number" min={1} max={1000000} step=".01" defaultValue={p.monthlyCents===null?"":p.monthlyCents/100}/></label>
       <label>Comisión consultas (%) <input name="consultations" type="number" min={0} max={30} step=".01" defaultValue={p.consultationFeeBps===null?"":p.consultationFeeBps/100}/></label>
       <label>Comisión tienda (%) <input name="products" type="number" min={0} max={30} step=".01" defaultValue={p.productFeeBps===null?"":p.productFeeBps/100}/></label>
-      <label>Prestaciones (una por línea) <textarea name="features" rows={3} maxLength={5000} defaultValue={p.features.join("\n")}/></label>
+      <label className="plan-features">Prestaciones (una por línea) <textarea name="features" rows={3} maxLength={5000} defaultValue={p.features.join("\n")}/></label>
       <button className="secondary" disabled={busy} type="submit">Guardar borrador</button>
     </form>)}
     <ErrorText error={error}/>{notice&&<p role="status">{notice}</p>}

@@ -105,8 +105,11 @@ function AvailabilityForm({providers,date,busy,onPublish,onCancel}:{providers:Pr
         <div><label htmlFor="slot-count">Cantidad de horarios consecutivos</label><input id="slot-count" name="count" type="number" min={1} max={16} defaultValue={1} required/></div>
       </fieldset>
       <p className="field-help">Hasta 12 horas por bloque. Las horas se muestran en la zona horaria de tu dispositivo.</p>
-      <button type="submit" className="primary short" disabled={busy}>Publicar horarios</button>
-    </>} <button type="button" className="secondary" disabled={busy} onClick={onCancel}>Cerrar</button>
+    </>}
+    <div className="pet-form-actions">
+      {providers.length>0&&<button type="submit" className="primary short" disabled={busy}>Publicar horarios</button>}
+      <button type="button" className="secondary" disabled={busy} onClick={onCancel}>Cerrar</button>
+    </div>
   </form>;
 }
 type MeetConnection={connected:boolean;automatic:boolean;origin:string|null};
