@@ -21,12 +21,18 @@ begin
   insert into public.payment_test_config(clinic_id,proof_hash,fee_bps) values(c1,encode(sha256(convert_to(proof,'UTF8')),'hex'),500);
   begin perform public.m11_test_owner(c1,'status','bad'); raise exception 'Missing proof isolation'; exception when insufficient_privilege then null; end;
   begin perform public.m11_test_owner(c2,'status',proof); raise exception 'Cross-clinic isolation'; exception when insufficient_privilege then null; end;
+  if has_function_privilege('anon','public.m11_test_history(uuid,text)','EXECUTE') then raise exception 'Anonymous history grant'; end if;
+  begin perform public.m11_test_history(c2,proof); raise exception 'History cross-clinic'; exception when insufficient_privilege then null; end;
+  begin perform public.m11_test_history(c1,'bad'); raise exception 'History missing proof'; exception when insufficient_privilege then null; end;
+  j:=public.m11_test_history(c1,proof);
+  if j->'orders' is distinct from '[]'::jsonb or j->>'hasMore' is distinct from 'false' then raise exception 'Empty history'; end if;
   perform public.m11_test_owner(c1,'price',proof,2000000);
   j:=public.m11_test_owner(c1,'connect',proof,p_seller=>'12345',p_sealed=>repeat('z',80),p_expires=>now()+interval '1 day');
   if j?'sealedGrant' or j->>'connected' is distinct from 'true' then raise exception 'Grant exposed or not saved'; end if;
   perform public.m07_publish(c1,vet,start_at,30,1,'virtual');
   select id into slot from public.appointment_slots where clinic_id=c1;
   perform set_config('request.jwt.claim.sub',family::text,true);
+  begin perform public.m11_test_history(c1,proof); raise exception 'Family sees clinic history'; exception when insufficient_privilege then null; end;
   begin perform public.m11_test_owner(c1,'price',proof,999); raise exception 'Client changes amount'; exception when insufficient_privilege then null; end;
   pet:=(public.m09_pets('portal:'||slug,'create',null,'Test','Perro',null,3,'years',false)->>'id')::uuid;
   appt:=(public.m07_reserve(c1,slot,pet)->>'id')::uuid;
@@ -46,6 +52,12 @@ begin
   perform set_config('request.jwt.claim.sub',vet::text,true);
   j:=public.m11_test_order(c1,appt,'status',proof);
   if j->>'url' is not null then raise exception 'Checkout exposed to staff'; end if;
+  j:=public.m11_test_history(c1,proof);
+  if jsonb_array_length(j->'orders')<>1 or j#>>'{orders,0,id}' is distinct from order_id::text
+    or j#>>'{orders,0,status}' is distinct from 'checkout' or j#>>'{orders,0,feeCents}' is distinct from '100000'
+    or j#>>'{orders,0,providerOrderId}' is distinct from provider_id
+    or j#>>'{orders,0,lastWebhookAt}' is not null or j->'orders'->0 ?| array['sealedGrant','sellerId','url','checkoutUrl','clientName','petName']
+    then raise exception 'History projection or credential leak'; end if;
   perform public.m11_test_owner(c1,'price',proof,3000000);
   begin perform public.m11_test_owner(c1,'connect',proof,p_seller=>'99999',p_sealed=>repeat('z',80),p_expires=>now()+interval '1 day'); raise exception 'Seller rotated after order'; exception when sqlstate 'PT409' then null; end;
   perform set_config('request.jwt.claim.sub','',true);
@@ -67,6 +79,11 @@ begin
   if j->>'status' is distinct from 'approved' or j->>'amountCents' is distinct from '2000000' or j->>'url' is not null then raise exception 'Approval/price immutable or replay failed'; end if;
   perform public.m11_test_event(c1,proof,'record',order_id,'12345',provider_id,2000000,100000,2000000,'ARS','review',now()+interval '1 second');
   if public.m11_test_order(c1,appt,'status',proof)->>'status' is distinct from 'review' then raise exception 'Review state not preserved'; end if;
+  perform set_config('request.jwt.claim.sub',vet::text,true);
+  j:=public.m11_test_history(c1,proof);
+  if j#>>'{orders,0,status}' is distinct from 'review' or j#>>'{orders,0,lastWebhookAt}' is null
+    or j#>>'{orders,0,amountCents}' is distinct from '2000000' or j#>>'{orders,0,feeCents}' is distinct from '100000'
+    then raise exception 'History state, webhook or immutable fee'; end if;
   if (select status from public.appointments where id=appt)<>'confirmed' then raise exception 'Test payment mutated clinical operation'; end if;
   raise notice 'PASS M11: pilot proof, tenant scope, owner/family, frozen amount & fee, single claim, verified test-only events, idempotency and review.';
 end $$;
