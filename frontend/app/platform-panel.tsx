@@ -76,6 +76,7 @@ function Directory({token,home,onNavigate}: {token:string;home:boolean;onNavigat
       <button type="button" className="platform-metric" onClick={()=>selectStatus("active")} aria-pressed={status==="active"}><span className="action-icon"><CheckCircle2 size={21}/></span><span><small>Activas</small><strong>{stats?.active ?? "—"}</strong></span></button>
       <button type="button" className="platform-metric" onClick={()=>selectStatus("inactive")} aria-pressed={status==="inactive"}><span className="action-icon"><Clock size={21}/></span><span><small>Inactivas</small><strong>{stats?.inactive ?? "—"}</strong></span></button>
     </div>
+    {home&&<BillingPlans token={token}/>}
     <section className="schedule-panel platform-directory">
       <div className="platform-section-heading"><div><h2>Directorio de veterinarias</h2><p className="schedule-meta">{page ? `${page.total} resultado${page.total===1?"":"s"}` : "Consultá las cuentas de la plataforma."}</p></div><button type="button" className="secondary platform-icon-button" title="Actualizar directorio" aria-label="Actualizar directorio" onClick={()=>setVersion(n=>n+1)}><RefreshCw size={18}/></button></div>
       <div className="platform-toolbar">
@@ -159,4 +160,30 @@ function ClinicView({token,id,onBack}: {token:string;id:string;onBack:()=>void})
       {c.isActive&&<form className="platform-inline-form" onSubmit={e=>formAction(e,"Dominio registrado como pendiente.",d=>platformRequest(token,legacy+"/domains","POST",{hostname:value(d,"hostname")}),true)}><Field name="hostname" label="Agregar dominio" required placeholder="portal.veterinaria.com" maxLength={253}/><button type="submit" className="primary short" disabled={lock}><CirclePlus size={17}/> Registrar</button></form>}<p className="field-help">El alta no cambia DNS ni compra dominios. Configurá el dominio en Render antes de activarlo.</p></Panel></>}
     {tab==="activity"&&<Panel title="Actividad de plataforma" icon={<ShieldCheck size={19}/>}><div className="platform-records">{c.events.length?c.events.map((e,index)=><div key={e.createdAt+e.action+index} className="platform-record"><div><strong>{labels[e.action]??e.action}</strong><small>{e.reason||"Alta de cuenta"} · {date(e.createdAt)}</small></div></div>):<p className="schedule-meta">No hay eventos de M04 registrados para esta clínica.</p>}</div></Panel>}
   </div>;
+}
+
+type DraftPlan={code:string;name:string;monthlyCents:number|null;consultationFeeBps:number|null;productFeeBps:number|null;features:string[];active:boolean};
+function BillingPlans({token}:{token:string}){
+  const [plans,setPlans]=useState<DraftPlan[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
+  const path="/api/platform/billing-plans";
+  useEffect(()=>{const c=new AbortController();platformRequest<{plans:DraftPlan[]}>(token,path,"GET",undefined,c.signal).then(x=>{if(!c.signal.aborted)setPlans(x.plans)}).catch(e=>{if(!c.signal.aborted)setError(message(e))});return()=>c.abort()},[token]);
+  async function save(e:FormEvent<HTMLFormElement>,plan:DraftPlan){
+    e.preventDefault();setBusy(true);setError("");setNotice("");
+    const f=new FormData(e.currentTarget);
+    const amount=(key:string)=>{const raw=value(f,key);return raw===""?null:Math.round(Number(raw)*100)};
+    try{const data=await platformRequest<{plans:DraftPlan[]}>(token,path+"/"+plan.code,"PUT",{name:value(f,"name"),monthlyCents:amount("monthly"),consultationFeeBps:amount("consultations"),productFeeBps:amount("products"),features:value(f,"features").split("\n").map(x=>x.trim()).filter(Boolean)});setPlans(data.plans);setNotice("Borrador guardado. No se activaron cobros.")}
+    catch(e){setError(message(e))}finally{setBusy(false)}
+  }
+  return <Panel title="Planes de suscripción"><p className="field-help">Configurá precios y comisiones por plan. Los tres planes están desactivados; guardar no cobra ni crea suscripciones.</p>
+    {plans.map(p=><form key={p.code+JSON.stringify(p)} className="platform-inline-form" onSubmit={e=>void save(e,p)}>
+      <h3>{p.name} · Borrador</h3>
+      <label>Nombre <input name="name" required maxLength={80} defaultValue={p.name}/></label>
+      <label>Abono mensual (ARS) <input name="monthly" type="number" min={1} max={1000000} step=".01" defaultValue={p.monthlyCents===null?"":p.monthlyCents/100}/></label>
+      <label>Comisión consultas (%) <input name="consultations" type="number" min={0} max={30} step=".01" defaultValue={p.consultationFeeBps===null?"":p.consultationFeeBps/100}/></label>
+      <label>Comisión tienda (%) <input name="products" type="number" min={0} max={30} step=".01" defaultValue={p.productFeeBps===null?"":p.productFeeBps/100}/></label>
+      <label>Prestaciones (una por línea) <textarea name="features" rows={3} maxLength={5000} defaultValue={p.features.join("\n")}/></label>
+      <button className="secondary" disabled={busy} type="submit">Guardar borrador</button>
+    </form>)}
+    <ErrorText error={error}/>{notice&&<p role="status">{notice}</p>}
+  </Panel>
 }
