@@ -19,6 +19,39 @@ export function useTestPayments(token:string,cid:string){
   },[token,cid]);
   return enabled;
 }
+type HistoryRow={id:string;appointmentId:string;createdAt:string;amountCents:number;feeCents:number;status:Order["status"];providerOrderId:string|null;providerStatus:string|null;providerUpdatedAt:string|null;lastWebhookAt:string|null};
+type History={orders:HistoryRow[];hasMore:boolean};
+const dateTime=(value:string)=>new Date(value).toLocaleString("es-AR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Argentina/Buenos_Aires"});
+function TestPaymentHistory({token,clinicId}:{token:string;clinicId:string}){
+  const [history,setHistory]=useState<History|null>(null),[error,setError]=useState(""),[version,setVersion]=useState(0),[loading,setLoading]=useState(true);
+  useEffect(()=>{
+    const controller=new AbortController();setLoading(true);setHistory(null);setError("");
+    request<History>(token,base(clinicId)+"/history","GET",undefined,controller.signal)
+      .then(data=>{if(!controller.signal.aborted)setHistory(data)})
+      .catch(e=>{if(!controller.signal.aborted)setError(message(e))})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false)});
+    return()=>controller.abort();
+  },[token,clinicId,version]);
+  return <section className="schedule-panel">
+    <h2>Historial de cobros de prueba</h2>
+    <p className="field-help">Últimas 50 órdenes. La comisión es la solicitada por la plataforma, no una liquidación real.</p>
+    <button type="button" className="secondary" disabled={loading} onClick={()=>setVersion(x=>x+1)}>Actualizar historial</button>
+    {loading&&<p role="status">Cargando historial…</p>}
+    {error&&<p role="alert" className="error">{error}</p>}
+    {history&&history.orders.length===0&&<p>Todavía no hay órdenes de prueba.</p>}
+    {!!history?.orders.length&&<div className="platform-table-wrap"><table className="platform-table">
+      <thead><tr><th>Orden</th><th>Importe</th><th>Comisión solicitada</th><th>Estado</th><th>Notificación</th></tr></thead>
+      <tbody>{history.orders.map(row=><tr key={row.id}>
+        <td data-label="Orden">{dateTime(row.createdAt)}<small>{row.providerOrderId??"Sin ID del proveedor"}</small><small>Turno: {row.appointmentId}</small></td>
+        <td data-label="Importe">{money(row.amountCents)}</td>
+        <td data-label="Comisión solicitada">{money(row.feeCents)}</td>
+        <td data-label="Estado">{statuses[row.status]}{row.providerUpdatedAt&&<small>Proveedor: {dateTime(row.providerUpdatedAt)}</small>}</td>
+        <td data-label="Notificación">{row.lastWebhookAt?<>Webhook recibido<small>{dateTime(row.lastWebhookAt)}</small></>:row.providerStatus?"Estado consultado, sin webhook":"Sin notificación verificada"}</td>
+      </tr>)}</tbody>
+    </table></div>}
+    {history?.hasMore&&<p className="field-help">Se muestran las 50 órdenes más recientes.</p>}
+  </section>
+}
 export function TestPaymentSettings({token,clinicId}:{token:string;clinicId:string}){
   const [data,setData]=useState<Settings|null>(null),[amount,setAmount]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
   async function load(){
@@ -40,7 +73,7 @@ export function TestPaymentSettings({token,clinicId}:{token:string;clinicId:stri
       window.location.assign(target.href);
     }catch(e){setError(message(e));setBusy(false)}
   }
-  return <section className="schedule-panel">
+  return <><section className="schedule-panel">
     <h2><CreditCard size={19}/> Mercado Pago — prueba</h2>
     <p className="notice">Usá solamente cuentas y medios de pago de prueba. No modifica la confirmación de turnos ni habilita cobros reales.</p>
     {data&&<><p>{data.connected?"Cuenta de prueba conectada.":"Cuenta de prueba aún no conectada."} Comisión de prueba: {data.feeBps/100}%.</p>
@@ -51,7 +84,7 @@ export function TestPaymentSettings({token,clinicId}:{token:string;clinicId:stri
       </form>
     </>}
     {error&&<p className="error" role="alert">{error} <button className="secondary" onClick={()=>{setError("");void load()}}>Actualizar</button></p>}
-  </section>
+  </section><TestPaymentHistory key={clinicId} token={token} clinicId={clinicId}/></>
 }
 function safeCheckout(url:string|null){
   if(!url)return false;
