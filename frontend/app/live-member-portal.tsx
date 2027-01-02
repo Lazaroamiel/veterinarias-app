@@ -77,8 +77,8 @@ export function LiveMemberPortal({profile,token,brand,onLogout}:{profile:Profile
         if(!pending||hash.has("mp_live_error")||hash.get("mp_live_state")!==pending.state||!hash.get("mp_live_code")||
           normalize(pending.returnPath)!==normalize(window.location.pathname)||!context.memberships.some(m=>m.clinicId===pending.clinicId&&m.role==="owner"))throw new Error("No se completó la conexión real de Mercado Pago.");
         setClinicId(pending.clinicId);setBusy(true);
-        request(token,"/api/clinics/"+pending.clinicId+"/live-payments/connection/finish","POST",{code:hash.get("mp_live_code"),state:pending.state})
-          .then(()=>{setNotice("Mercado Pago real conectado.");setSection("agenda")}).catch(e=>setError(message(e))).finally(()=>setBusy(false));
+        request<{approvalPending?:boolean}>(token,"/api/clinics/"+pending.clinicId+"/live-payments/connection/finish","POST",{code:hash.get("mp_live_code"),state:pending.state})
+          .then(x=>{setNotice(x.approvalPending?"Cuenta autorizada. Pendiente de aprobación de la plataforma.":"Mercado Pago real conectado.");setSection("agenda")}).catch(e=>setError(message(e))).finally(()=>setBusy(false));
       }catch(e){setError(message(e))}
     }else if(hash.has("mp_code")||hash.has("mp_error")){
       const raw=sessionStorage.getItem("vet-mp-test-pending");
