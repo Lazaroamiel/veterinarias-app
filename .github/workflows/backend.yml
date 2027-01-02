@@ -122,7 +122,7 @@ jobs:
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          for file in supabase/migrations/*m14*.sql supabase/tests/m14_live_payments.sql supabase/tests/m14_seller_onboarding.sql; do
+          for file in supabase/migrations/*m14*.sql supabase/tests/m14_live_payments.sql supabase/tests/m14_seller_onboarding.sql supabase/tests/m14_clinic_billing.sql; do
             docker exec -i "$PG_CONTAINER" psql -U postgres -d veterinarias_ci -v ON_ERROR_STOP=1 < "$file" || exit 1
           done
 
