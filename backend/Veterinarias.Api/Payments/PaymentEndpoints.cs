@@ -251,6 +251,9 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
             !decimal.TryParse(raw,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var amount))return null;
         return (long)(amount*100m);
     }
+    // Missing marketplace_fee is expected only for an order sent without split.
+    // The immutable SQL snapshot still rejects a missing/nonmatching positive fee.
+    private static long? ProviderFee(JsonElement j)=>j.TryGetProperty("marketplace_fee",out _)?Cents(j,"marketplace_fee"):0L;
     // The test-only ID prefix is documented for sandbox orders. GET Orders does
     // not expose live_mode. Reject an explicit live flag as well as non-test IDs.
     private bool VerifiedOrder(JsonElement j,string id,string seller)
@@ -321,17 +324,17 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
             if(minutes<1||minutes>20)return Failure();
             using var req=new HttpRequestMessage(HttpMethod.Post,ProviderBase+"/v1/orders"){Content=JsonContent.Create(new {
                 type="online",processing_mode="manual",capture_mode="automatic_async",
-                total_amount=Money(price),marketplace_fee=Money(fee),external_reference=orderId.ToString("D"),
+                total_amount=Money(price),marketplace_fee=fee==0?null:Money(fee),external_reference=orderId.ToString("D"),
                 payer=new {email="test@testuser.com"},expiration_time="PT"+minutes.ToString(CultureInfo.InvariantCulture)+"M",
                 // The optional item external_code is limited to 30 characters; the order UUID
                 // remains in external_reference and X-Idempotency-Key instead.
                 items=new[]{new {title="Consulta veterinaria - PRUEBA",quantity=1,unit_price=Money(price)}},
-                config=new {online=new {success_url=back,failure_url=back,pending_url=back,auto_return="all"}}})};
+                config=new {online=new {success_url=back,failure_url=back,pending_url=back,auto_return="all"}}},options:new JsonSerializerOptions(JsonSerializerDefaults.Web){DefaultIgnoreCondition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull})};
             req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",grant.AccessToken);
             req.Headers.Add("X-Idempotency-Key",orderId.ToString("D"));
             var j=await Send(req,ctx.RequestAborted);var providerOrder=Str(j,"id");var url=Str(j,"checkout_url");
             if(providerOrder is null||!VerifiedOrder(j,providerOrder,grant.Seller)||!ValidCheckout(url,providerOrder)||
-                Str(j,"external_reference")!=orderId.ToString("D")||Cents(j,"total_amount")!=price||Cents(j,"marketplace_fee")!=fee||
+                Str(j,"external_reference")!=orderId.ToString("D")||Cents(j,"total_amount")!=price||ProviderFee(j)!=fee||
                 Str(j,"status")!="created")return Failure();
             var published=await Order(ctx,clinic,appointment,"publish",orderId,providerOrder,url);
             return Obj(published,out var item)?PublicOrder(item):published;
@@ -396,7 +399,7 @@ public sealed class PaymentGateway(AccountGateway db,IHttpClientFactory clients,
         var status=Str(j,"status");var detail=Str(j,"status_detail");
         var identity=VerifiedOrder(j,id,grant.Seller);
         var referenceValid=Guid.TryParse(Str(j,"external_reference"),out var reference)&&(!expectedReference.HasValue||reference==expectedReference.Value);
-        var amountValue=Cents(j,"total_amount");var feeValue=Cents(j,"marketplace_fee");var paidValue=Cents(j,"total_paid_amount");
+        var amountValue=Cents(j,"total_amount");var feeValue=ProviderFee(j);var paidValue=Cents(j,"total_paid_amount");
         var updated=DateTimeOffset.TryParse(Str(j,"last_updated_date"),CultureInfo.InvariantCulture,DateTimeStyles.None,out var date);
         // Unprocessed and terminal unpaid orders can omit total_paid_amount.
         // Only accept omission if there are no payment transactions.
