@@ -34,10 +34,15 @@ public static class LivePaymentEndpoints
         var plans=app.MapGroup("/api/platform/billing-plans").RequireAuthorization(Roles.SuperAdmin);
         plans.MapGet("", (HttpContext ctx,AccountGateway db)=>db.Call(ctx,"m14_billing_plans",new {p_action="list"},"object"));
         plans.MapPut("/{code}", (string code,BillingPlanInput input,HttpContext ctx,AccountGateway db)=>db.Call(ctx,"m14_billing_plans",new {p_action="update",p_code=code,p_name=input.Name,p_monthly_cents=input.MonthlyCents,p_consultation_fee_bps=input.ConsultationFeeBps,p_product_fee_bps=input.ProductFeeBps,p_features=input.Features},"object"));
+        var billing=app.MapGroup("/api/platform/clinics/{clinicId:guid}/billing").RequireAuthorization(Roles.SuperAdmin);
+        billing.MapGet("", (Guid clinicId,HttpContext ctx,AccountGateway db)=>db.Call(ctx,"m14_clinic_billing",new {p_clinic_id=clinicId,p_action="status"},"object"));
+        billing.MapPut("", (Guid clinicId,ClinicBillingInput input,HttpContext ctx,AccountGateway db)=>db.Call(ctx,"m14_clinic_billing",new {p_clinic_id=clinicId,p_action="assign",p_plan_code=input.PlanCode,p_expected_revision=input.ExpectedRevision},"object"));
+        clinic.MapGet("/store/orders/{orderId:guid}/quote", (Guid clinicId,Guid orderId,HttpContext ctx,AccountGateway db)=>db.Call(ctx,"m14_store_payment_quote",new {p_hostname=TenantHost.From(ctx),p_clinic_id=clinicId,p_order_id=orderId},"object"));
         app.MapGet("/api/live-payments/mercadopago/callback", (HttpContext ctx,LivePaymentGateway mp,string? code,string? state,string? error) => mp.Callback(ctx,code,state,error)).AllowAnonymous();
         app.MapPost("/api/live-payments/mercadopago/webhook", (HttpContext ctx,LivePaymentGateway mp) => mp.Webhook(ctx)).AllowAnonymous();
     }
 }
+public sealed record ClinicBillingInput(string? PlanCode,Guid? ExpectedRevision);
 public sealed record BillingPlanInput(string? Name,long? MonthlyCents,int? ConsultationFeeBps,int? ProductFeeBps,JsonElement? Features);
 public sealed record LiveSellerReviewInput(Guid Revision,string? SellerId);
 public sealed record LivePriceInput(long? PriceCents,bool ConfirmRealCharge=false);
