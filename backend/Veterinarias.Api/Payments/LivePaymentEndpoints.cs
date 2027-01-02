@@ -18,7 +18,7 @@ public static class LivePaymentEndpoints
     public static void MapLivePaymentEndpoints(this WebApplication app)
     {
         var clinic = app.MapGroup("/api/clinics/{clinicId:guid}/live-payments").RequireAuthorization();
-        clinic.MapGet("/availability", (Guid clinicId,HttpContext ctx,LivePaymentGateway mp) => Results.Ok(new {enabled=mp.Available(ctx,clinicId)}));
+        clinic.MapGet("/availability", (Guid clinicId,HttpContext ctx,LivePaymentGateway mp) => mp.Availability(ctx,clinicId));
         clinic.MapGet("/history", (Guid clinicId,HttpContext ctx,LivePaymentGateway mp) => mp.History(ctx,clinicId));
         clinic.MapGet("/settings", (Guid clinicId,HttpContext ctx,LivePaymentGateway mp) => mp.Owner(ctx,clinicId,"status"));
         clinic.MapPut("/settings", (Guid clinicId,LivePriceInput input,HttpContext ctx,LivePaymentGateway mp) =>
@@ -28,6 +28,9 @@ public static class LivePaymentEndpoints
         clinic.MapGet("/appointments/{appointmentId:guid}", (Guid clinicId,Guid appointmentId,HttpContext ctx,LivePaymentGateway mp) => mp.Status(ctx,clinicId,appointmentId));
         clinic.MapPost("/appointments/{appointmentId:guid}/refresh", (Guid clinicId,Guid appointmentId,HttpContext ctx,LivePaymentGateway mp) => mp.Refresh(ctx,clinicId,appointmentId));
         clinic.MapPost("/appointments/{appointmentId:guid}/checkout", (Guid clinicId,Guid appointmentId,LivePriceInput input,HttpContext ctx,LivePaymentGateway mp) => input.ConfirmRealCharge && input.PriceCents is >=100 and <=100000 ? mp.Checkout(ctx,clinicId,appointmentId,input.PriceCents.Value) : Task.FromResult<IResult>(Results.BadRequest()));
+        var review=app.MapGroup("/api/platform/live-payments/review").RequireAuthorization(Roles.SuperAdmin);
+        review.MapGet("",(HttpContext ctx,LivePaymentGateway mp)=>mp.Review(ctx,"status"));
+        review.MapPost("",(LiveSellerReviewInput input,HttpContext ctx,LivePaymentGateway mp)=>mp.Review(ctx,"approve",input.Revision,input.SellerId));
         var plans=app.MapGroup("/api/platform/billing-plans").RequireAuthorization(Roles.SuperAdmin);
         plans.MapGet("", (HttpContext ctx,AccountGateway db)=>db.Call(ctx,"m14_billing_plans",new {p_action="list"},"object"));
         plans.MapPut("/{code}", (string code,BillingPlanInput input,HttpContext ctx,AccountGateway db)=>db.Call(ctx,"m14_billing_plans",new {p_action="update",p_code=code,p_name=input.Name,p_monthly_cents=input.MonthlyCents,p_consultation_fee_bps=input.ConsultationFeeBps,p_product_fee_bps=input.ProductFeeBps,p_features=input.Features},"object"));
@@ -36,6 +39,7 @@ public static class LivePaymentEndpoints
     }
 }
 public sealed record BillingPlanInput(string? Name,long? MonthlyCents,int? ConsultationFeeBps,int? ProductFeeBps,JsonElement? Features);
+public sealed record LiveSellerReviewInput(Guid Revision,string? SellerId);
 public sealed record LivePriceInput(long? PriceCents,bool ConfirmRealCharge=false);
 public sealed record LivePaymentOAuthInput(string? Code,string? State);
 public sealed record LivePaymentState(Guid User,Guid Clinic,long Expires,string Verifier,string ReturnPath);
@@ -62,10 +66,28 @@ public sealed class LivePaymentGateway(AccountGateway db,IHttpClientFactory clie
     private bool ValidSellerPin=>ExpectedSeller is not null&&Regex.IsMatch(ExpectedSeller,@"\A[0-9]{1,20}\z",RegexOptions.CultureInvariant);
     private byte[]? Key {get {try{var k=Convert.FromBase64String(cfg["LivePayments:EncryptionKey"]??"");return k.Length==32?k:null;}catch(FormatException){return null;}}}
     // Disabled unless the explicitly isolated live pilot is configured.
-    private bool Ready=>cfg["LivePayments:Mode"]=="live-pilot"&&Pilot.HasValue&&Origin is not null&&Proof is {Length:>=40 and <=128}
-        &&Secret is {Length:>=20 and <=512}&&Key is not null&&!string.IsNullOrWhiteSpace(ClientId)&&!string.IsNullOrWhiteSpace(ClientSecret)&&ValidSellerPin;
+    private bool CommonReady=>Pilot.HasValue&&Origin is not null&&Proof is {Length:>=40 and <=128}
+        &&Secret is {Length:>=20 and <=512}&&Key is not null&&!string.IsNullOrWhiteSpace(ClientId)&&!string.IsNullOrWhiteSpace(ClientSecret);
+    private bool Ready=>cfg["LivePayments:Mode"]=="live-pilot"&&CommonReady&&ValidSellerPin;
+    private bool OnboardingReady=>cfg["LivePayments:Mode"]=="seller-onboarding"&&CommonReady;
+    private bool ConnectionReady=>Ready||OnboardingReady;
     private bool Canonical(HttpContext ctx)=>Origin is not null&&string.Equals(ctx.Request.Host.Value,new Uri(Origin).Authority,StringComparison.OrdinalIgnoreCase);
     public bool Available(HttpContext ctx,Guid clinic)=>Ready&&Pilot==clinic&&Canonical(ctx);
+    private bool ConnectionAvailable(HttpContext ctx,Guid clinic)=>ConnectionReady&&Pilot==clinic&&Canonical(ctx);
+    public async Task<IResult> Availability(HttpContext ctx,Guid clinic)
+    {
+        if(Available(ctx,clinic))return Results.Ok(new {enabled=true,paymentsEnabled=true});
+        if(ConnectionAvailable(ctx,clinic)&&Obj(await OnboardingRpc(ctx,clinic,"status"),out _))
+            return Results.Ok(new {enabled=true,paymentsEnabled=false});
+        return Results.Ok(new {enabled=false,paymentsEnabled=false});
+    }
+    public Task<IResult> Review(HttpContext ctx,string action,Guid? revision=null,string? seller=null)
+    {
+        if(!OnboardingReady||!Canonical(ctx))return Task.FromResult<IResult>(Results.Ok(new {enabled=false}));
+        return db.Call(ctx,"m14_live_review",new {p_clinic_id=Pilot!.Value,p_action=action,p_proof=Proof,p_revision=revision,p_seller=seller},"object");
+    }
+    private Task<IResult> OnboardingRpc(HttpContext ctx,Guid cid,string action,string? seller=null,string? seal=null,DateTimeOffset? expires=null)=>
+        db.Call(ctx,"m14_live_onboarding",new {p_clinic_id=cid,p_action=action,p_proof=Proof,p_seller=seller,p_sealed=seal,p_expires=expires},"object");
     private static IResult Unavailable()=>Results.Problem("Piloto de cobros reales no habilitado.",statusCode:503);
     private static IResult Failure()=>Results.Problem("No pudimos completar la operación de cobro. Actualizá el estado antes de reintentar.",statusCode:503);
     private static bool Obj(IResult r,out JsonElement e){if(r is IValueHttpResult v&&v.Value is JsonElement j&&j.ValueKind==JsonValueKind.Object){e=j;return true;}e=default;return false;}
@@ -103,15 +125,16 @@ public sealed class LivePaymentGateway(AccountGateway db,IHttpClientFactory clie
     private Task<IResult> OwnerRpc(HttpContext ctx,Guid cid,string action,long? price=null,string? seller=null,string? seal=null,DateTimeOffset? expires=null)=>
         db.Call(ctx,"m14_live_owner",new {p_clinic_id=cid,p_action=action,p_proof=Proof,p_price_cents=price,p_seller=seller,p_sealed=seal,p_expires=expires},"object");
     public Task<IResult> Owner(HttpContext ctx,Guid clinic,string action,long? price=null)=>
-        Available(ctx,clinic)?OwnerRpc(ctx,clinic,action,price):Task.FromResult(Unavailable());
+        Available(ctx,clinic)?OwnerRpc(ctx,clinic,action,price):ConnectionAvailable(ctx,clinic)&&action=="status"?OnboardingRpc(ctx,clinic,action):Task.FromResult(Unavailable());
     public Task<IResult> History(HttpContext ctx,Guid clinic)=>
         Available(ctx,clinic)?db.Call(ctx,"m14_live_history",new {p_clinic_id=clinic,p_proof=Proof},"object"):Task.FromResult(Unavailable());
     private Task<IResult> Order(HttpContext ctx,Guid cid,Guid aid,string action,Guid? order=null,string? providerOrder=null,string? url=null,long? expected=null)=>
         db.Call(ctx,"m14_live_order",new {p_clinic_id=cid,p_appointment_id=aid,p_action=action,p_proof=Proof,p_order_id=order,p_provider_order=providerOrder,p_url=url,p_expected_cents=expected},"object");
     public async Task<IResult> Start(HttpContext ctx,Guid clinic)
     {
-        if(!Available(ctx,clinic))return Unavailable();
-        var auth=await OwnerRpc(ctx,clinic,"status");if(!Obj(auth,out _))return auth;
+        if(!ConnectionAvailable(ctx,clinic))return Unavailable();
+        var auth=await Owner(ctx,clinic,"status");if(!Obj(auth,out var status))return auth;
+        if(OnboardingReady&&status.TryGetProperty("approved",out var approved)&&approved.ValueKind==JsonValueKind.True)return Results.Conflict();
         var path=TenantHost.Slug(ctx) is string slug?"/v/"+slug+"/":"/";
         var verifier=WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         var state=Seal(JsonSerializer.Serialize(new LivePaymentState(User(ctx),clinic,DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds(),verifier,path)),"m14-live-oauth");
@@ -129,7 +152,7 @@ public sealed class LivePaymentGateway(AccountGateway db,IHttpClientFactory clie
     }
     public IResult Callback(HttpContext ctx,string? code,string? state,string? error)
     {
-        if(!Ready||!Canonical(ctx)||TenantHost.Slug(ctx) is not null)return Results.NotFound();
+        if(!ConnectionReady||!Canonical(ctx)||TenantHost.Slug(ctx) is not null)return Results.NotFound();
         ctx.Response.Headers["Referrer-Policy"]="no-referrer";
         var s=State(state);if(s is null)return Results.BadRequest();
         if(!string.IsNullOrEmpty(error)||code is null||code.Length is <1 or >2048)return Results.Redirect(Origin+s.ReturnPath+"#mp_live_error=1");
@@ -139,7 +162,7 @@ public sealed class LivePaymentGateway(AccountGateway db,IHttpClientFactory clie
     private static bool OrdersCredential(string? token)=>token is {Length:>=12 and <=4096}&&token.StartsWith("APP_USR-",StringComparison.Ordinal);
     private async Task<bool> VerifyRealSeller(string token,string seller,CancellationToken ct)
     {
-        if(!OrdersCredential(token)||ExpectedSeller is null||seller!=ExpectedSeller)return false;
+        if(!OrdersCredential(token)||(!OnboardingReady&&(ExpectedSeller is null||seller!=ExpectedSeller)))return false;
         using var req=new HttpRequestMessage(HttpMethod.Get,IdentityBase+"/users/me");
         req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
         var j=await Send(req,ct);
@@ -149,11 +172,12 @@ public sealed class LivePaymentGateway(AccountGateway db,IHttpClientFactory clie
     }
     public async Task<IResult> Finish(HttpContext ctx,Guid clinic,LivePaymentOAuthInput input)
     {
-        if(!Available(ctx,clinic))return Unavailable();
+        if(!ConnectionAvailable(ctx,clinic))return Unavailable();
         var s=State(input.State);
         var path=TenantHost.Slug(ctx) is string slug?"/v/"+slug+"/":"/";
         if(s is null||s.User!=User(ctx)||s.Clinic!=clinic||s.ReturnPath!=path||input.Code is null||input.Code.Length is <1 or >2048)return Results.BadRequest();
-        var auth=await OwnerRpc(ctx,clinic,"status");if(!Obj(auth,out _))return auth;
+        var auth=await Owner(ctx,clinic,"status");if(!Obj(auth,out var status))return auth;
+        if(OnboardingReady&&status.TryGetProperty("approved",out var approved)&&approved.ValueKind==JsonValueKind.True)return Results.Conflict();
         try
         {
             using var req=new HttpRequestMessage(HttpMethod.Post,ProviderBase+"/oauth/token"){Content=JsonContent.Create(new {
@@ -177,7 +201,7 @@ public sealed class LivePaymentGateway(AccountGateway db,IHttpClientFactory clie
             var pinned=ExpectedSeller;
             var pinMatches=pinned is not null&&seller==pinned;
             var validMode=mode is JsonValueKind.True;
-            if(!validMode||!pinMatches||!validSeller||!validAccess||!validDuration)
+            if(!validMode||(!OnboardingReady&&!pinMatches)||!validSeller||!validAccess||!validDuration)
             {
                 logger.LogWarning("M14 OAuth diagnostic: response_rejected mode={ModeKind} seller_valid={SellerValid} access_valid={AccessValid} expires_valid={ExpiresValid} pin_configured={PinConfigured} pin_matches={PinMatches}",
                     mode,validSeller,validAccess,validDuration,pinned is not null,pinMatches);
@@ -190,7 +214,7 @@ public sealed class LivePaymentGateway(AccountGateway db,IHttpClientFactory clie
             }
             var expires=DateTimeOffset.UtcNow.AddSeconds(seconds-30);
             var grant=Seal(JsonSerializer.Serialize(new LiveGrant(access!,seller!,expires.ToUnixTimeSeconds(),true)),Associated(clinic,seller!));
-            var result=await OwnerRpc(ctx,clinic,"connect",seller:seller,seal:grant,expires:expires);
+            var result=OnboardingReady?await OnboardingRpc(ctx,clinic,"stage",seller,grant,expires):await OwnerRpc(ctx,clinic,"connect",seller:seller,seal:grant,expires:expires);
             logger.LogInformation("M14 OAuth diagnostic: grant_store status={StatusCode} valid_response={ValidResponse}",
                 (result as IStatusCodeHttpResult)?.StatusCode,Obj(result,out _));
             return result;
