@@ -73,7 +73,7 @@ jobs:
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          for file in supabase/tests/ci_auth_stub.sql $(find supabase/migrations -name "*.sql" ! -name "*m09*" ! -name "*m10*" ! -name "*m11*" ! -name "*m12*" ! -name "*m13*" | sort) supabase/tests/m02_clinics_rpc.sql supabase/tests/white_label.sql supabase/tests/m03_memberships.sql supabase/tests/m04_platform.sql supabase/tests/m05_pets.sql supabase/tests/m06_clinical_history.sql supabase/tests/m07_appointments.sql supabase/tests/m08_virtual_consultations.sql; do
+          for file in supabase/tests/ci_auth_stub.sql $(find supabase/migrations -name "*.sql" ! -name "*m09*" ! -name "*m10*" ! -name "*m11*" ! -name "*m12*" ! -name "*m13*" ! -name "*m14*" | sort) supabase/tests/m02_clinics_rpc.sql supabase/tests/white_label.sql supabase/tests/m03_memberships.sql supabase/tests/m04_platform.sql supabase/tests/m05_pets.sql supabase/tests/m06_clinical_history.sql supabase/tests/m07_appointments.sql supabase/tests/m08_virtual_consultations.sql; do
             echo "==> $file"
             docker exec -i "$PG_CONTAINER" psql -U postgres -d veterinarias_ci -v ON_ERROR_STOP=1 < "$file" || exit 1
           done
@@ -115,6 +115,14 @@ jobs:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           for file in supabase/migrations/*m13*.sql supabase/tests/m13_store_orders.sql; do
+            docker exec -i "$PG_CONTAINER" psql -U postgres -d veterinarias_ci -v ON_ERROR_STOP=1 < "$file" || exit 1
+          done
+
+      - name: Aplicar y probar piloto real M14 (sin llamadas al proveedor)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          for file in supabase/migrations/*m14*.sql supabase/tests/m14_live_payments.sql; do
             docker exec -i "$PG_CONTAINER" psql -U postgres -d veterinarias_ci -v ON_ERROR_STOP=1 < "$file" || exit 1
           done
 
