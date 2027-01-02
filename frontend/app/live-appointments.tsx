@@ -156,7 +156,7 @@ function StaffCalendar({token,clinicId,providerRole,owner}:{token:string;clinicI
   const slots=useRemote<Slot[]>(token,schedule(clinicId)+"/slots?"+range(date)+(selectedProvider?"&providerId="+encodeURIComponent(selectedProvider):""),m.version);
   const rows=slots.data??[];
   const testPayments=useTestPayments(token,clinicId);
-  const livePayments=useLivePayments(token,clinicId);
+  const {enabled:livePayments,paymentsEnabled}=useLivePayments(token,clinicId);
   const connection=useRemote<MeetConnection>(token,providerRole?connectionPath(clinicId):null,m.version);
   const integration=useRemote<{automatic:boolean}>(token,"/api/meet/status",m.version);
   const onMeeting=(a:Appointment,url?:string)=>void m.mutate(transition(a,"meeting")+(url?"":"/generate"),url?"PUT":"POST",url?{url}:undefined,"Enlace de videollamada guardado.");
@@ -178,7 +178,7 @@ function StaffCalendar({token,clinicId,providerRole,owner}:{token:string;clinicI
           <div className="schedule-record-heading"><h3>{time(s.startsAt)} – {time(s.endsAt)}</h3><span className={"live-turn-tag "+(s.availability==="available"?"live-turn-confirmed":"")}>{slotLabels[s.availability]}</span></div>
           <p className="schedule-meta">{s.providerName} · {modes[s.modality]}</p>
           {s.appointment&&<AppointmentCard a={s.appointment} staff busy={m.busy} onAction={onAction} onMeeting={onMeeting} automatic={integration.data?.automatic===true}/>}
-          {livePayments&&s.appointment&&<LivePaymentCard token={token} clinicId={clinicId} appointmentId={s.appointment.id} staff version={m.version}/>}
+          {paymentsEnabled&&s.appointment&&<LivePaymentCard token={token} clinicId={clinicId} appointmentId={s.appointment.id} staff version={m.version}/>}
           {!livePayments&&testPayments&&s.appointment&&<TestPaymentCard token={token} clinicId={clinicId} appointmentId={s.appointment.id} staff version={m.version}/>}
           {["available","unavailable"].includes(s.availability)&&Date.parse(s.startsAt)>Date.now()&&<button className="secondary" type="button" disabled={m.busy} onClick={()=>{if(window.confirm("¿Retirar este horario de la agenda?"))void m.mutate(schedule(clinicId)+"/slots/"+s.id,"DELETE",undefined,"Horario retirado.")}}>Retirar horario</button>}
         </article>)}</div>
@@ -191,7 +191,7 @@ export function FamilyAppointments({token,clinics,onPets,virtualOnly=false}:{tok
   const [booking,setBooking]=useState(false),[date,setDate]=useState(()=>new Date());
   const m=useMutations(token);
   const testPayments=useTestPayments(token,clinics[0]?.clinicId??"");
-  const livePayments=useLivePayments(token,clinics[0]?.clinicId??"");
+  const {enabled:livePayments,paymentsEnabled}=useLivePayments(token,clinics[0]?.clinicId??"");
   const mine=useRemote<Appointment[]>(token,"/api/appointments?"+range(date,true),m.version);
   const rows=(mine.data??[]).filter(a=>!virtualOnly||a.modality==="virtual"), selected=rows.filter(a=>dateOf(a.startsAt)===dayKey(date)), other=rows.filter(a=>dateOf(a.startsAt)!==dayKey(date));
   return <>
@@ -201,7 +201,7 @@ export function FamilyAppointments({token,clinics,onPets,virtualOnly=false}:{tok
       <div className="appointments-layout">
         <AppointmentCalendar now={Date.now()} selectedDate={date} onSelectDate={setDate} dates={rows.map(a=>Date.parse(a.startsAt))} entryLabel={{singular:"turno",plural:"turnos"}}/>
         <AppointmentDay selectedDate={date}>{!mine.loading&&!selected.length&&<p className="appointment-empty">No hay turnos para este día.</p>}
-          <div className="schedule-stack">{selected.map(a=><div key={a.id}><AppointmentCard a={a} staff={false} busy={m.busy} onAction={(a,action)=>void m.mutate(transition(a,action),"POST",undefined,"Turno cancelado.")}/>{livePayments&&a.clinicId===clinics[0]?.clinicId&&<LivePaymentCard token={token} clinicId={a.clinicId} appointmentId={a.id} staff={false} version={m.version}/>}{!livePayments&&testPayments&&a.clinicId===clinics[0]?.clinicId&&<TestPaymentCard token={token} clinicId={a.clinicId} appointmentId={a.id} staff={false} version={m.version}/>}</div>)}</div>
+          <div className="schedule-stack">{selected.map(a=><div key={a.id}><AppointmentCard a={a} staff={false} busy={m.busy} onAction={(a,action)=>void m.mutate(transition(a,action),"POST",undefined,"Turno cancelado.")}/>{paymentsEnabled&&a.clinicId===clinics[0]?.clinicId&&<LivePaymentCard token={token} clinicId={a.clinicId} appointmentId={a.id} staff={false} version={m.version}/>}{!livePayments&&testPayments&&a.clinicId===clinics[0]?.clinicId&&<TestPaymentCard token={token} clinicId={a.clinicId} appointmentId={a.id} staff={false} version={m.version}/>}</div>)}</div>
         </AppointmentDay>
       </div>
       {!!other.length&&<section className="schedule-panel live-other-turns"><h2>Otros turnos del mes</h2><div className="schedule-stack">{other.map(a=><button key={a.id} className="secondary patient-turn-shortcut" onClick={()=>setDate(new Date(a.startsAt))}><CalendarDays size={16}/> {a.petName} · {dateTime(a.startsAt)} · {statuses[a.status]}</button>)}</div></section>}
